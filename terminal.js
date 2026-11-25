@@ -127,7 +127,7 @@ function renderCables(ctx,left,right,top,height,width,span,zoom,t,pulse,trails,d
     const speed=(92+9*(i%4))*unit;
     const cycle=length+tail+speed*(1.15+.28*(i%4));
     const offset=(i*.618034+side*.371)%1;
-    const head=(2*t*speed+offset*cycle)%cycle;
+    const head=(8*t*speed+offset*cycle)%cycle;
     if(head>length+tail)continue;
     const power=Math.min(1,head/(6*unit),(length+tail-head)/tail);
     const x0=Math.max(0,head-tail),x1=Math.min(head,length);
