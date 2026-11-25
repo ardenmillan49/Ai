@@ -37,6 +37,18 @@ textile.onload = () => {
   paint.globalCompositeOperation='destination-in';paint.drawImage(mask,0,0);
   paint.globalCompositeOperation='source-over';
   pixels = paint.getImageData(0, 0, surface.width, surface.height).data;
+  // Recover local filament contrast once, before the animated mesh resamples
+  // the texture. Skip the feathered silhouette and limit noise amplification.
+  const source=pixels.slice(),stride=surface.width*4;
+  const luma=k=>(source[k]+2*source[k+1]+source[k+2])*.25;
+  for(let y=1;y<surface.height-1;y++)for(let x=1;x<surface.width-1;x++){
+    const i=y*stride+x*4;
+    if(source[i+3]<250 || source[i-stride+3]<250 || source[i+stride+3]<250 ||
+       source[i-4+3]<250 || source[i+4+3]<250)continue;
+    const detail=luma(i)-(luma(i-4)+luma(i+4)+luma(i-stride)+luma(i+stride))*.25;
+    const lift=Math.max(-12,Math.min(12,.78*detail));
+    for(let c=0;c<3;c++)pixels[i+c]=source[i+c]+lift;
+  }
   framePixels = paint.createImageData(surface.width, surface.height);
   columns = Math.ceil(surface.width / meshStep) + 1;
   rows = Math.ceil(surface.height / meshStep) + 1;
@@ -231,8 +243,21 @@ const liveFibers = Array.from({length:96}, (_,i)=>{
 });
 const fiberInks=[['#1ea9cf','#4dd6c3'],['#e33b43','#d52368'],
   ['#5344b4','#7357cf'],['#665cc0','#4b92ba']];
+// Periodic Catmull–Rom tangents yield a continuous cubic at the loop seam.
+// Use the same controls for the full stroke and its moving accent.
+function strokeFiber(ctx,x,y,start,stop,steps){
+  ctx.beginPath();ctx.moveTo(x[start],y[start]);
+  for(let k=start;k<stop;k++){
+    const prev=(k+steps-1)%steps,next=(k+1)%steps,after=(k+2)%steps;
+    ctx.bezierCurveTo(x[k]+(x[next]-x[prev])/6,y[k]+(y[next]-y[prev])/6,
+      x[next]-(x[after]-x[k])/6,y[next]-(y[after]-y[k])/6,x[next],y[next]);
+  }
+  ctx.stroke();
+}
 function streamFilaments(ctx,cx,cy,r,t,yaw,pitch,pulse,zoom,trails,paths,dark){
-  const steps=48,count=Math.min(liveFibers.length,Math.round(54+paths/26));
+  const deviceRadius=r*zoom*ctx.getTransform().a;
+  const steps=Math.max(32,Math.min(88,Math.ceil(Math.sqrt(deviceRadius)*2.7)));
+  const count=Math.min(liveFibers.length,Math.round(54+paths/26));
   ctx.save();ctx.translate(cx,cy);ctx.scale(r*zoom,r*zoom);
   ctx.lineJoin='round';ctx.lineCap='round';
   const rot=.19*Math.sin(t*.71)+.45*Math.sin(yaw);
@@ -243,7 +268,7 @@ function streamFilaments(ctx,cx,cy,r,t,yaw,pitch,pulse,zoom,trails,paths,dark){
     const f=liveFibers[i],g=f.family;
     const tilt=f.phase+.44*Math.sin(t*.74+f.lean*3);
     const progression=t*(g%2?-.98:1.18)*f.rate+f.phase;
-    for(let k=0;k<=steps;k++){
+    for(let k=0;k<steps;k++){
       const a=progression+k*2*Math.PI/steps,c=Math.cos(a),s=Math.sin(a);
       const bend=.035*Math.sin(3*a+tilt+t*.73);
       let x,y,z;
@@ -264,26 +289,22 @@ function streamFilaments(ctx,cx,cy,r,t,yaw,pitch,pulse,zoom,trails,paths,dark){
       ys[k]=(y+cameraTilt*z+bend*.7)*scale;
     }
     ctx.strokeStyle=fiberInks[g][f.tint>.5?1:0];
-    ctx.lineWidth=(.56+f.tint*.48)/r;ctx.globalAlpha=dark?.40:.19;
-    ctx.beginPath();ctx.moveTo(xs[0],ys[0]);
-    for(let k=1;k<=steps;k++)ctx.lineTo(xs[k],ys[k]);
-    ctx.stroke();
-    const tail=2+Math.round(trails*7);
-    ctx.globalAlpha=.61;ctx.lineWidth=(.94+.5*f.tint)/r;
-    ctx.beginPath();ctx.moveTo(xs[steps-tail],ys[steps-tail]);
-    for(let k=steps-tail+1;k<=steps;k++)ctx.lineTo(xs[k],ys[k]);
-    ctx.stroke();
+    ctx.lineWidth=(.58+.32*f.tint)/r;ctx.globalAlpha=dark?.47:.28;
+    strokeFiber(ctx,xs,ys,0,steps,steps);
+    const tail=Math.max(1,Math.round(steps*(2+trails*7)/48));
+    ctx.globalAlpha=.68;ctx.lineWidth=(.84+.38*f.tint)/r;
+    strokeFiber(ctx,xs,ys,steps-tail,steps,steps);
   }
   ctx.restore();
 }
 
 function drawReference(context,left,right,top,bottom,t,yaw,pitch,pulse,zoom,trails,paths,dark){
   if(!pixels)return false;
-  // Reuse frames above 30 Hz while leaving drag, pulse and zoom responsive.
-  const tick=Math.floor(t*20);
+  // Cache the texture between 30 Hz simulation ticks. Vector strokes use frame time.
+  const tick=Math.floor(t*30);
   const pose=[tick,yaw,pitch,pulse>.015?Math.round(pulse*64):0,zoom,trails,paths,dark].join('/');
   if(previousPose!==pose){
-    animateFilaments(tick/20,yaw,pitch,pulse,zoom,trails,paths,dark);
+    animateFilaments(tick/30,yaw,pitch,pulse,zoom,trails,paths,dark);
     previousPose=pose;
   }
   const width=right-left,height=bottom-top;
