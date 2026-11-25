@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#050711">
+<title>AI Orb | Neural Flow</title>
+<style>
+:root{color-scheme:dark;--bg:#050711;--panel:#0b1020;--line:#24304a;--muted:#91a1bd;--ink:#e7f1ff;--cyan:#6be6ff;font-family:system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 35%,#111b37,var(--bg) 65%);color:var(--ink);min-height:100vh}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px clamp(16px,4vw,48px);border-bottom:1px solid var(--line)}h1{font-size:18px;letter-spacing:.18em;margin:0}small,.muted{color:var(--muted);font-size:12px}.status{font-size:11px;letter-spacing:.12em;border:1px solid #36516b;border-radius:20px;padding:7px 12px;color:var(--cyan)}
+main{max-width:1500px;margin:auto;padding:24px clamp(12px,3vw,40px);display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px}.panel{background:linear-gradient(145deg,#11182caa,#070b16dd);border:1px solid var(--line);border-radius:14px;padding:18px}.stage{position:relative;min-height:440px;height:min(66vh,740px);overflow:hidden;background:radial-gradient(ellipse,#10182e66,transparent 70%);padding:0}.stage canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}.stage-label,.stage-hint{position:absolute;left:16px;pointer-events:none;font-size:11px;letter-spacing:.12em;color:var(--muted)}.stage-label{top:16px}.stage-hint{bottom:16px}.error{position:absolute;inset:0;display:grid;place-content:center;padding:30px;text-align:center;color:#ffc0cb;background:#090c16dd}.error[hidden]{display:none}
+.metrics{grid-column:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.metric{padding:14px}.metric span{display:block;color:var(--muted);font-size:11px;letter-spacing:.08em}.metric strong{font-size:clamp(17px,2.5vw,28px);font-variant-numeric:tabular-nums;display:block;margin-top:7px;color:var(--cyan)}aside{grid-column:2;grid-row:1/span 2}h2{font-size:12px;letter-spacing:.14em;margin:0 0 18px;color:#c7d5ed}.control{margin-bottom:17px}.control label{display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-bottom:8px}.control output{color:var(--cyan);font-variant-numeric:tabular-nums}input,select,button{font:inherit;color:inherit}input[type=range]{width:100%;accent-color:var(--cyan)}input[type=text],select,button{width:100%;padding:10px;border:1px solid #34425e;border-radius:8px;background:#111a2c}button{cursor:pointer;font-size:13px}button:hover{border-color:var(--cyan)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}hr{border:0;border-top:1px solid var(--line);margin:20px 0}p{line-height:1.55}.live-note{min-height:32px;overflow-wrap:anywhere}footer{padding:0 24px 24px;text-align:center;color:var(--muted);font-size:11px}
+@media(max-width:850px){main{grid-template-columns:1fr}.stage{height:55vh;min-height:320px}.metrics{grid-column:1;grid-template-columns:repeat(2,minmax(0,1fr))}aside{grid-column:1;grid-row:auto}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<header><div><h1>AI / ORB</h1><small>NEURAL FLOW VISUALIZER</small></div><div class="status" id="mode" role="status">INITIALIZING</div></header>
+<main>
+<section class="panel stage" id="stage" aria-label="Interactive three-dimensional flow orb">
+<div class="stage-label">01 / FLOW FIELD</div><div class="stage-hint">DRAG TO ORBIT · SCROLL / PINCH TO ZOOM</div><div class="error" id="error" hidden role="alert"></div>
+</section>
+<section class="metrics" aria-label="Telemetry">
+<div class="panel metric"><span>ACTIVITY</span><strong id="activity">—</strong></div>
+<div class="panel metric"><span>CONFIDENCE</span><strong id="confidence">—</strong></div>
+<div class="panel metric"><span>SIGNAL</span><strong id="signal">—</strong></div>
+<div class="panel metric"><span>FLOW PATHS</span><strong id="pathMetric">—</strong></div>
+</section>
+<aside class="panel"><h2>VISUAL CONTROLS</h2>
+<div class="control"><label for="speed">Rotation <output id="speedOut">1.0×</output></label><input id="speed" type="range" min="0" max="2.5" step=".1" value="1"></div>
+<div class="control"><label for="density">Density <output id="densityOut">900</output></label><input id="density" type="range" min="100" max="1200" step="50" value="900"></div>
+<div class="control"><label for="glow">Glow <output id="glowOut">1.1</output></label><input id="glow" type="range" min="0" max="2" step=".1" value="1.1"></div>
+<div class="control"><label for="palette">Palette</label><select id="palette"><option value="spectrum">Spectrum / cyan + rose</option><option value="ocean">Ocean / blue + mint</option><option value="violet">Violet / pink + indigo</option><option value="ember">Ember / gold + red</option></select></div>
+<div class="actions"><button id="pause" type="button">Pause</button><button id="reset" type="button">Reset view</button></div>
+<hr><h2>DATA CONNECTION</h2><p class="muted">Demo is simulated. Connect your own telemetry stream to drive the orb with real events.</p>
+<div class="control"><label for="endpoint">WebSocket endpoint</label><input id="endpoint" type="text" placeholder="ws://localhost:8765" spellcheck="false" autocomplete="off"></div>
+<div class="actions"><button id="connect" type="button">Connect</button><button id="demo" type="button">Demo</button></div>
+<p class="muted live-note" id="connection" role="status">No external connection.</p>
+<button id="pulse" type="button">Trigger visual pulse</button></aside>
+</main><footer>AI ORB · VISUAL TELEMETRY ONLY · NO TRADES OR AI INFERENCE</footer>
+<script type="module">
+import('./orb.js').catch(e=>{const el=document.getElementById('error');el.hidden=false;el.textContent='Unable to start the visualizer. Check WebGL 2 support and your internet connection. '+e.message;document.getElementById('mode').textContent='UNAVAILABLE';console.error(e);});
+</script>
+</body></html>
