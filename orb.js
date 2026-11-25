@@ -10,16 +10,17 @@ const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 const MAX = 1200, STEPS = 112, TAU = Math.PI * 2;
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const stage = $('stage');
-const state = { activity: .48, confidence: .68, signal: .2, pressure: .3, paths: 900 };
-let paused = motion.matches, speed = 1, pulse = 0, t = 0, source = 'DEMO', socket = null;
+const state = { activity: .48, confidence: .68, signal: .2, pressure: .3, paths: 720 };
+let paused = false, speed = motion.matches ? .4 : 1.3, pulse = 0, t = 0, source = 'DEMO', socket = null;
+let frameId = 0, stopped = false, frameCount = 0, fpsAt = performance.now(), lightMode = true;
 let last = performance.now(), lastUI = -Infinity, dirty = true;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(43, 1, .1, 50);
-camera.position.set(0, .15, 6.1);
+camera.position.set(0, .10, 5.35);
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
-renderer.setClearColor(0x050711, 1);
+renderer.setClearColor(0xf5f8ff, 1);
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.NoToneMapping;
 renderer.toneMappingExposure = 1.15;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.domElement.setAttribute('aria-label','Animated 3D data flow orb');
@@ -37,14 +38,14 @@ composer.addPass(new OutputPass());
 const orb = new THREE.Group(); scene.add(orb);
 
 const palettes = {
-  spectrum: ['#47e8ff','#536aff','#ff386b'],
+  spectrum: ['#008ac4','#493cb5','#e32b55'],
   ocean: ['#54fcda','#2869ff','#a1efff'],
   violet: ['#a889ff','#5b55ff','#ff4fcf'],
   ember: ['#ffe197','#ff733c','#ff2349']
 };
 const uniforms = {
   uTime: {value:0}, uActivity:{value:state.activity}, uPressure:{value:state.pressure},
-  uSignal:{value:state.signal}, uPulse:{value:0},
+  uSignal:{value:state.signal}, uPulse:{value:0}, uLight:{value:1}, uGlow:{value:1.1},
   uA:{value:new THREE.Color()},uB:{value:new THREE.Color()},uC:{value:new THREE.Color()}
 };
 function palette(name) {
@@ -63,21 +64,27 @@ const progress = new Float32Array(total);
 const shades = new Float32Array(total);
 const v = new THREE.Vector3(), axis = new THREE.Vector3();
 let offset = 0;
+// Families of tilted, elongated loops: cooler upper lobes and warm lower lobes.
+// Radius and orientation vary within each bundle instead of forming a uniform wire ball.
 for (let i=0;i<MAX;i++){
-  const tilt = (rand()-.5)*Math.PI, spin=rand()*TAU, phase=rand()*TAU;
-  const radius=.75+Math.pow(rand(),.35)*.85, turns=1+Math.floor(rand()*3);
-  const wobble=.25+rand()*.9, shade=rand();
+  const family=i%7, phase=rand()*TAU, spin=rand()*TAU;
+  const radius=.75+Math.pow(rand(),.52)*.85;
+  const tilt=(family-3)*.23+(rand()-.5)*.58;
+  const twist=(rand()-.5)*.9, loops=1+Math.floor(rand()*2);
+  const wobble=.12+rand()*.34, shade=rand();
   axis.set(Math.cos(spin),0,Math.sin(spin));
+  const centerY=(family-3)*.075;
   function point(k){
-    const u=k/STEPS, a=u*TAU*turns+phase;
-    const lat=wobble*Math.sin(u*TAU+phase)+.24*Math.sin(a*2+spin);
-    const r=radius*(.92+.08*Math.sin(a*2+phase));
-    v.set(r*Math.cos(lat)*Math.cos(a),r*Math.sin(lat),r*Math.cos(lat)*Math.sin(a));
+    const u=k/STEPS,a=u*TAU*loops+phase;
+    const lat=.59*Math.sin(a+twist)+.22*Math.sin(2*a+phase)+wobble*Math.sin(u*TAU+spin);
+    const r=radius*(.91+.10*Math.sin(3*a+phase)+.06*Math.cos(a+spin));
+    v.set(r*Math.cos(lat)*Math.cos(a),r*Math.sin(lat)*1.18,r*Math.cos(lat)*Math.sin(a));
     v.applyAxisAngle(axis,tilt);
+    v.y+=centerY;v.x+=.13*Math.sin(a+spin);
     positions.set([v.x,v.y,v.z],offset*3);
     phases[offset]=phase;progress[offset]=u;shades[offset]=shade;offset++;
   }
-  for(let j=0;j<STEPS;j++){point(j);point(j+1);}
+  for(let k=0;k<STEPS;k++){point(k);point(k+1);}
 }
 const geometry=new THREE.BufferGeometry();
 geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
@@ -86,36 +93,42 @@ geometry.setAttribute('aProgress',new THREE.BufferAttribute(progress,1));
 geometry.setAttribute('aShade',new THREE.BufferAttribute(shades,1));
 geometry.setDrawRange(0,state.paths*STEPS*2);
 const material=new THREE.ShaderMaterial({
-  uniforms, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+  uniforms, transparent:true, depthWrite:false, depthTest:false, blending:THREE.NormalBlending,
   vertexShader:`
     uniform float uTime,uActivity,uPressure,uPulse;
     attribute float aPhase,aProgress,aShade;
-    varying float vProgress,vPhase,vShade;
+    varying float vProgress,vPhase,vShade,vY,vZ;
     void main(){
       vProgress=aProgress;vPhase=aPhase;vShade=aShade;
       vec3 p=position;
-      float a=.11*sin(uTime*.45+aPhase+p.y*2.)*(.4+uActivity);
+      float a=.52*sin(uTime*.91+aPhase+p.y*1.8)+uTime*(.19+.15*aShade);
       p.xz=mat2(cos(a),-sin(a),sin(a),cos(a))*p.xz;
-      float breath=1.+.035*sin(uTime*1.3+aPhase)+uPulse*.11+uPressure*.06;
+      float b=.33*sin(uTime*.8+aPhase+p.x*1.5);
+      p.xy=mat2(cos(b),-sin(b),sin(b),cos(b))*p.xy;
+      float breath=1.+.075*sin(uTime*1.7+aPhase)+uPulse*.13+uPressure*.05;
       p*=breath;
-      p+=normalize(p)*.035*sin(aProgress*25.+uTime*1.6+aPhase);
+      p+=normalize(p)*.065*sin(aProgress*19.+uTime*2.8+aPhase);
+      vY=p.y; vZ=p.z;
       gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
     }`,
   fragmentShader:`
-    uniform float uTime,uActivity,uSignal,uPulse;
+    uniform float uTime,uActivity,uSignal,uPulse,uLight,uGlow;
     uniform vec3 uA,uB,uC;
-    varying float vProgress,vPhase,vShade;
+    varying float vProgress,vPhase,vShade,vY,vZ;
     void main(){
-      float hue=clamp(vShade+uSignal*.22,0.,1.);
-      vec3 col=mix(mix(uC,uB,smoothstep(0.,.52,hue)),uA,smoothstep(.48,1.,hue));
-      float wave=pow(max(0.,sin(vProgress*19.-uTime*(1.5+uActivity*3.)+vPhase)),9.);
-      float ends=smoothstep(0.,.035,vProgress)*(1.-smoothstep(.965,1.,vProgress));
-      float alpha=(.033+.075*wave+.045*uPulse)*ends;
-      gl_FragColor=vec4(col*(1.+wave*.6),alpha);
+      float h=smoothstep(-.95,.95,vY+uSignal*.16+(.5-vShade)*.38);
+      vec3 col=mix(mix(uC,uB,smoothstep(0.,.55,h)),uA,smoothstep(.42,1.,h));
+      float wave=pow(.5+.5*sin(vProgress*31.-uTime*(5.+uActivity*5.)+vPhase),15.);
+      float ends=smoothstep(0.,.025,vProgress)*(1.-smoothstep(.975,1.,vProgress));
+      float front=smoothstep(-1.4,1.4,vZ);
+      float alpha=(.045+.09*front+.55*wave+.06*uPulse)*ends*(.6+.35*uGlow);
+      vec3 darkCol=mix(col,vec3(.40,.75,1.),wave*.48)*(1.4+wave);
+      vec3 lightCol=mix(col,col*.55,wave*.75);
+      gl_FragColor=vec4(mix(darkCol,lightCol,uLight),clamp(alpha,0.,.85));
     }`
 });
 const lines = new THREE.LineSegments(geometry,material);
-lines.frustumCulled=false;orb.add(lines);
+lines.frustumCulled=false;lines.renderOrder=2;orb.add(lines);
 // Soft core and sparse orbiting particles give the field depth.
 const coreMat=new THREE.ShaderMaterial({
   transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
@@ -129,6 +142,15 @@ for(let i=0;i<480;i++){const z=rand()*2-1,a=rand()*TAU,r=1.6+rand()*.6,s=Math.sq
 const dustGeo=new THREE.BufferGeometry();dustGeo.setAttribute('position',new THREE.BufferAttribute(dustPos,3));
 const dustMat=new THREE.PointsMaterial({color:0x80bcff,size:.018,transparent:true,opacity:.48,depthWrite:false,blending:THREE.AdditiveBlending});
 const dust=new THREE.Points(dustGeo,dustMat);orb.add(dust);
+function setTheme(name){
+  lightMode=name==='light'; uniforms.uLight.value=lightMode?1:0;
+  renderer.setClearColor(lightMode?0xf5f8ff:0x050711,1);
+  bloom.enabled=!lightMode; material.blending=lightMode?THREE.NormalBlending:THREE.AdditiveBlending; material.needsUpdate=true;
+  coreMat.blending=lightMode?THREE.NormalBlending:THREE.AdditiveBlending;coreMat.needsUpdate=true;
+  dustMat.color.set(lightMode?0x6488b7:0x80bcff);dustMat.blending=lightMode?THREE.NormalBlending:THREE.AdditiveBlending;dustMat.needsUpdate=true;
+  stage.dataset.theme=name;dirty=true;
+}
+setTheme('light');
 
 function setDensity(n){
   state.paths=Math.round(clamp(n,100,MAX));geometry.setDrawRange(0,state.paths*STEPS*2);
@@ -165,18 +187,20 @@ function connect(){
     ws.onclose=()=>{if(socket===ws){socket=null;setSource('OFFLINE','Connection closed. Last values retained.');}};
   }catch{setSource('OFFLINE','Unable to open connection.');}
 }
-function togglePause(value){paused=value;$('pause').textContent=paused?'Resume':'Pause';dirty=true;}
+function togglePause(value){paused=value;$('pause').textContent=paused?'Resume':'Pause';$('motionStatus').textContent=paused?'PAUSED':'RUNNING';dirty=true;}
 $('speed').addEventListener('input',e=>{speed=Number(e.target.value);$('speedOut').value=speed.toFixed(1)+'×';dirty=true;});
 $('density').addEventListener('input',e=>setDensity(Number(e.target.value)));
-$('glow').addEventListener('input',e=>{bloom.strength=Number(e.target.value);$('glowOut').value=bloom.strength.toFixed(1);dirty=true;});
+$('glow').addEventListener('input',e=>{bloom.strength=Number(e.target.value);uniforms.uGlow.value=bloom.strength;$('glowOut').value=bloom.strength.toFixed(1);dirty=true;});
 $('palette').addEventListener('change',e=>palette(e.target.value));
+$('theme').addEventListener('change',e=>setTheme(e.target.value));
 $('pause').addEventListener('click',()=>togglePause(!paused));
 $('reset').addEventListener('click',()=>{controls.reset();dirty=true;});
 $('pulse').addEventListener('click',()=>{pulse=1;dirty=true;});
 $('connect').addEventListener('click',connect);
 $('demo').addEventListener('click',demo);
-motion.addEventListener('change',e=>togglePause(e.matches));
-togglePause(paused);demo();
+function setSpeed(n){speed=n;$('speed').value=n;$('speedOut').value=n.toFixed(1)+'×';dirty=true;}
+if(typeof motion.addEventListener==='function')motion.addEventListener('change',e=>{if(e.matches)setSpeed(.4);});
+setSpeed(speed);togglePause(false);demo();
 function resize(){
   const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
   camera.aspect=w/h;camera.updateProjectionMatrix();
@@ -189,20 +213,23 @@ function display(){
   $('signal').textContent=(state.signal>=0?'+':'')+Math.round(state.signal*100)+'%';
   $('pathMetric').textContent=state.paths.toLocaleString('en-US');
 }
-renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();$('error').hidden=false;$('error').textContent='Graphics context lost. Reload the page to restart.';renderer.setAnimationLoop(null);disconnect();setSource('UNAVAILABLE','Graphics context lost.');});
-renderer.setAnimationLoop(now=>{
-  const dt=clamp((now-last)/1000,0,.05);last=now;
+renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();$('error').hidden=false;$('error').textContent='Graphics context lost. Reload the page to restart.';stopped=true;cancelAnimationFrame(frameId);disconnect();setSource('UNAVAILABLE','Graphics context lost.');});
+function animate(now){
+  if(stopped)return;
+  frameId=requestAnimationFrame(animate);
+  const dt=clamp((now-last)/1000,0,.12);last=now;
+  frameCount++;if(now-fpsAt>=1000){$('fps').textContent=Math.round(frameCount*1000/(now-fpsAt))+' FPS';fpsAt=now;frameCount=0;}
   if(!paused){
-    t+=dt; pulse*=Math.exp(-dt*2.6);
+    t+=dt*speed; pulse*=Math.exp(-dt*2.6);
     if(source==='DEMO'){
       state.activity=.52+.28*Math.sin(t*.48);
       state.confidence=.72+.15*Math.sin(t*.28+1);
       state.signal=.65*Math.sin(t*.32);
       state.pressure=.45+.35*Math.sin(t*.51+2);
     }
-    orb.rotation.y+=dt*.16*speed*(.55+state.activity);
-    orb.rotation.x=.18*Math.sin(t*.24);
-    dust.rotation.y-=dt*.045;dirty=true;
+    orb.rotation.y+=dt*.42*speed*(.55+state.activity);
+    orb.rotation.x=.22*Math.sin(t*.68);
+    dust.rotation.y-=dt*.18*speed;dirty=true;
   }
   controls.update();
   if(now-lastUI>150){display();lastUI=now;}
@@ -210,4 +237,5 @@ renderer.setAnimationLoop(now=>{
   uniforms.uTime.value=t;uniforms.uActivity.value=state.activity;
   uniforms.uPressure.value=state.pressure;uniforms.uSignal.value=state.signal;uniforms.uPulse.value=pulse;
   composer.render();dirty=false;
-});
+}
+frameId=requestAnimationFrame(animate);
