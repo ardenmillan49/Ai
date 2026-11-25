@@ -134,14 +134,17 @@ function renderCables(ctx,left,right,top,height,width,span,zoom,t,pulse,trails,d
     ctx.arc(p.x,p.y,.68*unit,0,Math.PI*2);ctx.fill();
   }
   for(const route of routes){
-    const {i,side,length,hue}=route;
+    const {i,side,length}=route;
+    const live=window.spotFeed?.active,packet=live?spotFeed.packet(side,i):null;
+    if(live&&!packet)continue;
+    const hue=live?(side?336:184):route.hue;
     const tail=(13+trails*24)*unit;
     const speed=(92+9*(i%4))*unit;
     const cycle=length+tail+speed*(1.15+.28*(i%4));
     const offset=(i*.618034+side*.371)%1;
-    const head=(8*t*speed+offset*cycle)%cycle;
+    const head=live?(flowClock-packet.start)*8*speed:(8*t*speed+offset*cycle)%cycle;
     if(head>length+tail)continue;
-    const power=Math.min(1,head/(6*unit),(length+tail-head)/tail);
+    const power=Math.min(1,head/(6*unit),(length+tail-head)/tail)*(live?packet.strength:1);
     const x0=Math.max(0,head-tail),x1=Math.min(head,length);
     const tip=onCable(route,x1);
     const flash=Math.max(0,1-Math.abs(head-route.hubDistance)/(12*unit));
@@ -288,7 +291,9 @@ function streamFilaments(ctx,cx,cy,r,t,yaw,pitch,pulse,zoom,trails,paths,dark){
       xs[k]=(x*cameraC+z*cameraS+bend)*scale;
       ys[k]=(y+cameraTilt*z+bend*.7)*scale;
     }
-    ctx.strokeStyle=fiberInks[g][f.tint>.5?1:0];
+    const bias=window.spotFeed?.active?spotFeed.signal:0;
+    ctx.strokeStyle=Math.abs(bias)>.12 && f.tint<Math.abs(bias)*.60
+      ? fiberInks[bias>0?0:1][1] : fiberInks[g][f.tint>.5?1:0];
     ctx.lineWidth=(.58+.32*f.tint)/r;ctx.globalAlpha=dark?.47:.28;
     strokeFiber(ctx,xs,ys,0,steps,steps);
     const tail=Math.max(1,Math.round(steps*(2+trails*7)/48));

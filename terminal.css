@@ -20,3 +20,8 @@ body{background:#f8f9f9;color:#181722;font-family:"Courier New",monospace}
 .cinema-open #terminal{transform:none}.stage.cinema{zoom:1}
 #terminal .rail{min-height:0;grid-template-rows:repeat(7,minmax(0,1fr))}
 #terminal .tile{min-height:0}
+body:not(.spot-active) .spot-only,body.spot-active .sim-only{display:none!important}
+.asset-picker{margin:auto;max-width:1142px;display:flex;align-items:center;gap:6px;padding:5px 10px;background:#fff;color:#403657;font:11px monospace}
+.asset-picker strong{margin-right:auto}.asset-picker button{min-width:48px;min-height:36px;font:600 13px monospace;border:1px solid #dbd5e8;border-radius:5px;background:white;color:#443559}
+.asset-picker button[aria-pressed=true]{background:#382954;color:white;border-color:#382954}.spot-panels{grid-template-columns:1.1fr 1.2fr 1fr 1fr;height:198px}.spot-panels .event{line-height:1.3}
+.spot-panels .big{font-size:19px}.spot-history .chart{height:64px}.spot-panels #spotMeter{width:0}.spot-active #pulse{display:none}

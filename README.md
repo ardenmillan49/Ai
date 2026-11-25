@@ -4,7 +4,11 @@ Independent visual recreation of the reference screenshot, focused on beauty and
 
 ## Launch
 
-Run `python3 -m http.server 8080` in the repository and open http://localhost:8080, or open index.html directly in a modern browser. No network or external library is required by V4 or GPU Lab.
+Run `python3 -m http.server 8080` in the repository and open http://localhost:8080, or open index.html directly in a modern browser. The default Binance Spot view requires a network connection. Select Demo under Display & telemetry settings to run the offline simulation.
+
+## Live Binance Spot
+
+Select BTC, ETH or SOL above the terminal. The browser opens a public market-data WebSocket for the selected USDT pair. No credentials are used. The two streams are aggregate trades and ten-level order-book snapshots. The panels show the last observed execution price, spread, recent trades, and observed taker notional and fill counts over up to 60 seconds. A 250 ms batch of aggressive buys sends a left pulse. Aggressive sells send a right pulse. Larger batches brighten the packets relative to recent volume. Switching symbols or reconnecting starts a fresh observation window. The status and UTC timestamp show feed health. The browser retries lost connections automatically.
 
 ## V4 dashboard
 
@@ -20,7 +24,7 @@ Run `python3 -m http.server 8080` in the repository and open http://localhost:80
 
 V4 retains the WebSocket and local interface: window.AIOrb.update(data). Fields: activity, confidence, pressure (0–1), signal (-1–1), paths (120–2400), pulse (boolean). Example: {"activity":0.8,"confidence":0.72,"signal":-0.4,"pressure":0.6,"paths":1200,"pulse":true}. Missing fields preserve prior values. Demo restores synthetic telemetry. The GPU Lab is standalone visual simulation.
 
-All curves and financial-style values are procedural/illustrative, not real market forecasts or trading results. No market feed, trained AI model or trading logic is included.
+Live mode visualizes observed market activity. Demo mode supplies synthetic data. Neither mode submits trades.
 
 ## Verification
 
