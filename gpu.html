@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Orb / GPU Lab</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{font:12px ui-monospace,monospace;background:#f8fbff;color:#22324b}body.dark{background:#080d1c;color:#d8eaff}canvas{display:block;width:100%;height:100%;touch-action:none}header{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 16px;background:#f8fbffeb;border-bottom:1px solid #c4d0e0}body.dark header,body.dark .control{background:#0c1428ed;border-color:#344663}h1{font-size:16px;margin:0;letter-spacing:.06em}a{color:inherit}button,select,input{font:inherit;color:inherit}button,select{padding:6px 8px;background:transparent;border:1px solid #849bb7;border-radius:4px}button{cursor:pointer}input[type=range]{width:100px;accent-color:#248ba5}.control{position:absolute;bottom:0;left:0;right:0;display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;padding:12px;background:#f8fbffeb;border-top:1px solid #c4d0e0}.control label{display:flex;align-items:center;gap:5px}.hint{position:absolute;top:85px;left:15px;pointer-events:none;font-size:10px;opacity:.65}.err{position:absolute;top:45%;left:15%;right:15%;text-align:center;padding:16px;background:#fff;border:1px solid #af4b62;color:#8b213b}.err[hidden]{display:none}@media(max-width:600px){header{padding:8px}.hint{top:106px}.control{gap:6px;padding:8px}.control input{width:65px}}
+</style></head><body>
+<canvas id="gpu" aria-label="GPU-generated three-dimensional animated orbit trajectories"></canvas>
+<header><h1>◈ GPU FLOW LAB</h1><span id="status">STARTING WEBGL 2</span><a href="index.html">← Dashboard</a></header>
+<div class="hint">PROCEDURAL SIMULATION · DRAG TO ORBIT · WHEEL TO ZOOM</div>
+<div class="err" id="error" hidden role="alert"></div>
+<div class="control"><label>Threads <input id="paths" type="range" min="300" max="4000" step="100" value="2200"><output id="pathsOut">2200</output></label><label>Particles <input id="particles" type="range" min="1024" max="20480" step="1024" value="20480"><output id="particlesOut">20480</output></label><label>Speed <input id="speed" type="range" min=".2" max="3" step=".1" value="1"></label><label>Mode <select id="mode"><option value="0">Thinking</option><option value="1">Processing</option><option value="2" selected>Quantum</option><option value="3">Overload</option></select></label><button id="pause">Pause</button><button id="pulse">Pulse</button><button id="theme">Dark</button><button id="reset">Reset</button></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), canvas=$('gpu'), gl=canvas.getContext('webgl2',{alpha:false,antialias:true,depth:false});
+function error(msg){$('error').hidden=false;$('error').textContent=msg+' — the Canvas dashboard remains available.';$('status').textContent='GPU UNAVAILABLE';}
+if(!gl){error('WebGL 2 not available');}else try{start();}catch(e){error(e.message);console.error(e);}
+function start(){
+const vs=`#version 300 es
+precision highp float;
+uniform float uTime,uMode,uDark,uPulse,uZoom,uDpr;
+uniform vec2 uSize,uView;
+uniform int uParticles,uCount;
+out vec3 vColor;out float vAlpha;
+const float TAU=6.28318530718;
+float hash(float n){return fract(sin(n*127.1+31.7)*43758.5453);}
+vec2 rot(vec2 p,float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c)*p;}
+vec3 curve(float id,float u){
+ float g=mod(id,7.),h=hash(id+7.),p=hash(id+3.)*TAU,phase=hash(id+11.)*TAU;
+ float r=.51+.51*pow(hash(id+17.),.47),rate=.65+.45*hash(id+23.);
+ float flow=.65+.23*uMode,warp=.42+.22*uMode;
+ float a=u*TAU*(1.+step(.89,hash(id+41.)))+phase+uTime*rate*flow*(g<3.?.26:-.21);
+ float c=cos(a),s=sin(a),q=r*(1.+.09*sin(3.*a+p)+.055*warp*cos(5.*a-uTime*.8+p));
+ vec3 v;
+ if(g<2.){v=vec3(q*(.46*c+.13*sin(2.*a+p)),q*1.11*s+.12,q*(.63*c*sin(p)+.19*sin(2.*a+p)));v.x+=.21*v.y*sin(p);v.xz=rot(v.xz,p*.43+.16*sin(uTime*.31+phase));}
+ else if(g<4.){v=vec3(q*.96*c,q*.96*s,q*.62*sin(a+p));v.xy=rot(v.xy,(g<3.?.62:-.72)+(h-.5)*.7+.13*sin(uTime*.4+p));}
+ else {v=vec3(q*1.04*c,-.26+q*(.35*sin(a+p)+.28*c+.14*sin(2.*a+p)),q*.88*s);v.xy=rot(v.xy,(g<5.?-.36:g<6.?.34:-.12)+(h-.5)*.6+.14*sin(uTime*.35+p));}
+ v+=warp*.075*vec3(sin(2.*v.y+3.*v.z+uTime*.9+p)-cos(3.*a-uTime*.7),sin(3.*v.z-v.x-uTime*.76+p)+.4*sin(4.*a+uTime*.5),cos(2.*v.x+2.*v.y+uTime*.65+p)-.4*sin(3.*a-uTime*.61));
+ v*=1.+.035*sin(uTime*1.4)+.07*uPulse;
+ v.xz=rot(v.xz,uView.x+.17*sin(uTime*.27));v.yz=rot(v.yz,uView.y+.10*sin(uTime*.35));return v;
+}
+vec3 col(float g){if(g<1.)return vec3(.08,.54,.80);if(g<2.)return vec3(.12,.72,.78);if(g<3.)return vec3(.22,.22,.71);if(g<4.)return vec3(.48,.34,.77);if(g<5.)return vec3(.85,.10,.30);if(g<6.)return vec3(.94,.32,.31);return vec3(.94,.63,.18);}
+void main(){
+ float id=float(gl_InstanceID),u=0.;
+ if(uParticles==1){id=mod(float(gl_VertexID),float(uCount));u=fract(hash(float(gl_VertexID)+91.)+uTime*(.10+.03*uMode)*(.6+hash(id+4.)));}
+ else {int k=gl_VertexID/2;u=(float(k)+float(gl_VertexID%2))/80.;}
+ vec3 p=curve(id,u);float depth=clamp(.5+p.z*.5,0.,1.),persp=1./(1.-p.z*.17);
+ float aspect=uSize.x/max(1.,uSize.y);vec2 scale=vec2(min(1.,1./aspect),min(1.,aspect))*.70*uZoom;
+ gl_Position=vec4(p.xy*scale*persp,0.,1.);
+ vec3 color=col(mod(id,7.));vColor=mix(color,mix(color,vec3(.78,.90,1.),.22),uDark);
+ float wave=pow(.5+.5*sin(u*TAU*3.-uTime*5.+hash(id+2.)*TAU),12.);
+ if(uParticles==1){vAlpha=(.16+.48*depth)*(.65+.35*wave);gl_PointSize=(1.0+1.7*depth+1.0*wave)*uDpr;}
+ else{vAlpha=(.045+.06*depth+.10*wave)*pow(1200./max(1200.,float(uCount)),.8)*(1.+uDark*.25);gl_PointSize=1.;}
+}`;
+const fs=`#version 300 es
+precision mediump float;
+uniform int uParticles;
+in vec3 vColor;in float vAlpha;out vec4 color;
+void main(){float a=vAlpha;if(uParticles==1){float d=length(gl_PointCoord-.5)*2.;a*=1.-smoothstep(.20,1.,d);}color=vec4(vColor,a);}`;
+function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s)||'Shader compilation failed');return s;}
+const program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vs));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fs));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program)||'Shader link failed');
+gl.useProgram(program);gl.bindVertexArray(gl.createVertexArray());const uniforms=Object.fromEntries(['uTime','uMode','uDark','uPulse','uZoom','uDpr','uSize','uView','uParticles','uCount'].map(x=>[x,gl.getUniformLocation(program,x)]));
+let mobile=innerWidth<700,count=mobile?900:2200,particles=mobile?8192:20480,speed=matchMedia('(prefers-reduced-motion: reduce)').matches?.4:1,t=0,mode=2,target=2,dark=false,paused=false,pulse=0,zoom=1,view=[0,0],drag=null,dpr=1,stopped=false,id=0,last=performance.now(),fpsAt=last,frames=0;
+function size(){dpr=Math.min(devicePixelRatio||1,mobile?1.35:2);canvas.width=Math.max(1,Math.round(canvas.clientWidth*dpr));canvas.height=Math.max(1,Math.round(canvas.clientHeight*dpr));gl.viewport(0,0,canvas.width,canvas.height);}
+size();addEventListener('resize',size);$('paths').value=count;$('pathsOut').value=count;$('particles').value=particles;$('particlesOut').value=particles;$('speed').value=speed;
+$('paths').oninput=e=>{count=+e.target.value;$('pathsOut').value=count;};$('particles').oninput=e=>{particles=+e.target.value;$('particlesOut').value=particles;};$('speed').oninput=e=>speed=+e.target.value;$('mode').onchange=e=>target=+e.target.value;
+$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Resume':'Pause';};$('theme').onclick=()=>{dark=!dark;document.body.classList.toggle('dark',dark);$('theme').textContent=dark?'Light':'Dark';};$('pulse').onclick=()=>pulse=1;$('reset').onclick=()=>{view=[0,0];zoom=1;};
+canvas.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId);});canvas.addEventListener('pointermove',e=>{if(drag){view[0]+=(e.clientX-drag[0])*.009;view[1]+=(e.clientY-drag[1])*.009;drag=[e.clientX,e.clientY];}});canvas.addEventListener('pointerup',()=>drag=null);canvas.addEventListener('pointercancel',()=>drag=null);canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(.5,Math.min(1.5,zoom*Math.exp(-e.deltaY*.001)));},{passive:false});
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();stopped=true;cancelAnimationFrame(id);error('Graphics context lost; reload or return to dashboard');});
+gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+function animate(now){if(stopped)return;id=requestAnimationFrame(animate);const dt=Math.min(.1,Math.max(0,(now-last)/1000));last=now;if(!paused){t+=dt*speed;pulse*=Math.exp(-dt*2.3);mode+=(target-mode)*(1-Math.exp(-dt*2));}
+if(dark)gl.clearColor(.031,.051,.11,1);else gl.clearColor(.973,.984,1,1);gl.clear(gl.COLOR_BUFFER_BIT);
+gl.uniform1f(uniforms.uTime,t);gl.uniform1f(uniforms.uMode,mode);gl.uniform1f(uniforms.uDark,dark?1:0);gl.uniform1f(uniforms.uPulse,pulse);gl.uniform1f(uniforms.uZoom,zoom);gl.uniform1f(uniforms.uDpr,dpr);gl.uniform2f(uniforms.uSize,canvas.width,canvas.height);gl.uniform2f(uniforms.uView,...view);gl.uniform1i(uniforms.uCount,count);
+gl.uniform1i(uniforms.uParticles,0);gl.drawArraysInstanced(gl.LINES,0,160,count);
+gl.uniform1i(uniforms.uParticles,1);gl.drawArrays(gl.POINTS,0,particles);
+frames++;if(now-fpsAt>=1000){$('status').textContent=(paused?'PAUSED':'GPU LIVE')+' · '+Math.round(frames*1000/(now-fpsAt))+' FPS · '+count.toLocaleString()+' THREADS · '+particles.toLocaleString()+' PARTICLES';frames=0;fpsAt=now;}}
+id=requestAnimationFrame(animate);
+}
+</script></body></html>
