@@ -16,6 +16,7 @@ if(!gl){error('WebGL 2 not available');}else try{start();}catch(e){error(e.messa
 function start(){
 const vs=`#version 300 es
 precision highp float;
+precision highp int;
 uniform float uTime,uMode,uDark,uPulse,uZoom,uDpr;
 uniform vec2 uSize,uView;
 uniform int uParticles,uCount;
@@ -52,6 +53,7 @@ void main(){
 }`;
 const fs=`#version 300 es
 precision mediump float;
+precision highp int;
 uniform int uParticles;
 in vec3 vColor;in float vAlpha;out vec4 color;
 void main(){float a=vAlpha;if(uParticles==1){float d=length(gl_PointCoord-.5)*2.;a*=1.-smoothstep(.20,1.,d);}color=vec4(vColor,a);}`;
