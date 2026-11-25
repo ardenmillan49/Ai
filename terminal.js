@@ -28,6 +28,90 @@ textile.onload = () => {
   window.dispatchEvent(new Event("reference-ready"));
 };
 
+// Digitized strand centerlines, sampled every four source pixels from each rail.
+// The last samples extend under the rim so each pulse dissolves into the orb.
+const cableSamples = [
+  [
+    [26,29,31,38,46,54,62,68,72,73,73,75,79,84,92,91,88,85,88,92,95,98,100,104,106,107,112,113,112,112,112],
+    [80,84,91,92,99,108,115,117,124,125,125,126,129,133,135,128,129,129,131,132,133,134,135,136,136,137,137,137,137,138,138],
+    [133,135,133,131,129,128,126,128,128,125,125,126,129,133,138,144,145,143,146,146,143,149,155,159,164,164,164,164,164,165,165],
+    [187,186,186,184,183,180,179,173,174,177,177,177,176,182,184,188,184,184,185,186,183,182,185,187,191,191,191,192,191,192,191],
+    [240,239,239,238,236,234,233,236,232,230,230,229,226,222,218,225,226,226,224,223,222,221,220,221,220,219,218,218,218,218,223],
+    [293,292,293,291,289,287,285,283,282,282,282,281,276,271,270,276,274,271,268,264,261,258,255,252,250,247,246,244,243,243,244],
+    [346,340,330,321,316,308,301,294,283,282,282,281,276,271,263,256,262,257,251,244,238,239,240,241,230,219,218,218,218,218,223]
+  ],
+  [
+    [26,33,40,41,45,54,61,67,74,73,73,74,78,83,88,86,90,85,87,91,94,97,100,103,106,108,109,112,112,112,111],
+    [80,84,92,93,99,107,108,115,123,125,125,126,129,132,131,127,129,130,131,132,133,134,135,136,136,136,137,137,137,137,136],
+    [133,135,135,131,129,128,126,129,129,125,125,126,129,132,137,142,147,144,145,147,142,148,155,159,165,164,164,165,164,161,161],
+    [187,186,186,184,183,181,179,178,178,177,177,177,176,174,171,174,173,177,185,186,188,183,185,188,191,191,191,191,191,191,191],
+    [240,239,239,238,236,234,232,235,231,230,230,229,227,222,221,227,228,229,224,223,222,221,226,225,222,219,218,218,219,221,221],
+    [293,292,293,291,289,287,285,284,283,282,282,281,277,271,268,269,264,259,266,265,261,258,255,252,249,248,245,241,243,243,243],
+    [346,340,330,329,320,308,298,290,283,282,282,281,277,271,264,261,264,258,251,245,239,233,228,225,222,219,218,218,219,221,221]
+  ],
+
+];
+const cableRoutes = cableSamples.map((side,sideIndex)=>side.map(samples=>{
+  let length=0;
+  return samples.map((y,i)=>{
+    if(i)length+=Math.hypot(4,y-samples[i-1]);
+    return {x:sideIndex?494-4*i:4*i,y,length};
+  });
+}));
+
+// The mesh stores inverse displacements. Follow the same moving strand by
+// iterating its inverse before drawing a pulse in output pixel coordinates.
+function cablePosition(route,distance){
+  let i=1;
+  while(i<route.length-1 && route[i].length<distance)i++;
+  const a=route[i-1],b=route[i];
+  const u=Math.max(0,Math.min(1,(distance-a.length)/(b.length-a.length)));
+  const sx=a.x+(b.x-a.x)*u,sy=a.y+(b.y-a.y)*u;
+  let x=sx,y=sy;
+  for(let pass=0;pass<2;pass++){
+    const gx=Math.max(0,Math.min(columns-1.001,x/meshStep));
+    const gy=Math.max(0,Math.min(rows-1.001,y/meshStep));
+    const col=Math.floor(gx),row=Math.floor(gy),fx=gx-col,fy=gy-row;
+    const n=(row*columns+col)*2,m=n+columns*2;
+    x=sx-((1-fx)*nodes[n]+fx*nodes[n+2])*(1-fy)-((1-fx)*nodes[m]+fx*nodes[m+2])*fy;
+    y=sy-((1-fx)*nodes[n+1]+fx*nodes[n+3])*(1-fy)-((1-fx)*nodes[m+1]+fx*nodes[m+3])*fy;
+  }
+  return {x,y};
+}
+
+function drawInboundPulses(t,boost,trails,dark){
+  paint.save();
+  paint.lineCap='round';paint.lineJoin='round';
+  cableRoutes.forEach((side,s)=>side.forEach((route,lane)=>{
+    const length=route[route.length-1].length,tail=12+trails*15;
+    const period=2.25+(lane%3)*.17;
+    const phase=(t/period+lane*.381966+s*.23)%1;
+    const head=phase*(length+tail+52);
+    if(head>length+tail)return;
+    const cyan=(lane+s)%3===0;
+    const ink=cyan?(dark?'#53f4ff':'#008dae'):(dark?'#bf99ff':'#7343d6');
+    const fade=Math.min(1,head/8,(length+tail-head)/tail);
+    const from=Math.max(0,head-tail),to=Math.min(length,head);
+    let p=cablePosition(route,from);
+    for(let k=1;k<=8;k++){
+      const d=from+(to-from)*k/8, q=cablePosition(route,d);
+      const strength=Math.max(0,1-(head-d)/tail);
+      paint.strokeStyle=ink;
+      paint.globalAlpha=fade*(.14+.78*strength);
+      paint.lineWidth=1.3+2.3*strength+boost;
+      paint.beginPath();paint.moveTo(p.x,p.y);paint.lineTo(q.x,q.y);paint.stroke();
+      p=q;
+    }
+    if(head<length){
+      const arrival=Math.min(1,(length-head)/9);
+      paint.globalAlpha=fade*arrival;
+      paint.fillStyle=ink;paint.beginPath();paint.arc(p.x,p.y,2.6+boost,0,Math.PI*2);paint.fill();
+      paint.fillStyle='#efffff';paint.beginPath();paint.arc(p.x,p.y,1.15,0,Math.PI*2);paint.fill();
+    }
+  }));
+  paint.restore();
+}
+
 function animateFilaments(t, yaw, pitch, pulse, zoom, trails, paths, dark) {
   const w = surface.width, h = surface.height;
   const output = framePixels.data;
@@ -82,6 +166,7 @@ function animateFilaments(t, yaw, pitch, pulse, zoom, trails, paths, dark) {
     }
   }
   paint.putImageData(framePixels,0,0);
+  drawInboundPulses(t,pulse,trails,dark);
 }
 
 // Each filament has its own closed orbit. A bright section travels along it
