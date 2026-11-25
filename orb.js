@@ -187,8 +187,8 @@ function connect(){
     ws.onclose=()=>{if(socket===ws){socket=null;setSource('OFFLINE','Connection closed. Last values retained.');}};
   }catch{setSource('OFFLINE','Unable to open connection.');}
 }
-function togglePause(value){paused=value;$('pause').textContent=paused?'Resume':'Pause';$('motionStatus').textContent=paused?'PAUSED':'RUNNING';dirty=true;}
-$('speed').addEventListener('input',e=>{speed=Number(e.target.value);$('speedOut').value=speed.toFixed(1)+'×';dirty=true;});
+function togglePause(value){paused=value;$('pause').textContent=paused?'Resume':'Pause';$('motionStatus').textContent=paused||speed===0?'PAUSED':'RUNNING';dirty=true;}
+$('speed').addEventListener('input',e=>{setSpeed(Number(e.target.value));});
 $('density').addEventListener('input',e=>setDensity(Number(e.target.value)));
 $('glow').addEventListener('input',e=>{bloom.strength=Number(e.target.value);uniforms.uGlow.value=bloom.strength;$('glowOut').value=bloom.strength.toFixed(1);dirty=true;});
 $('palette').addEventListener('change',e=>palette(e.target.value));
@@ -198,12 +198,12 @@ $('reset').addEventListener('click',()=>{controls.reset();dirty=true;});
 $('pulse').addEventListener('click',()=>{pulse=1;dirty=true;});
 $('connect').addEventListener('click',connect);
 $('demo').addEventListener('click',demo);
-function setSpeed(n){speed=n;$('speed').value=n;$('speedOut').value=n.toFixed(1)+'×';dirty=true;}
+function setSpeed(n){speed=n;$('speed').value=n;$('speedOut').value=n.toFixed(1)+'×';$('motionStatus').textContent=paused||speed===0?'PAUSED':'RUNNING';dirty=true;}
 if(typeof motion.addEventListener==='function')motion.addEventListener('change',e=>{if(e.matches)setSpeed(.4);});
 setSpeed(speed);togglePause(false);demo();
 function resize(){
   const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
-  camera.aspect=w/h;camera.updateProjectionMatrix();
+  camera.aspect=w/h;camera.fov=2*Math.atan(Math.tan(43*Math.PI/360)/Math.min(1,camera.aspect))*180/Math.PI;camera.updateProjectionMatrix();
   renderer.setSize(w,h,false);composer.setSize(w,h);dirty=true;
 }
 new ResizeObserver(resize).observe(stage);resize();
