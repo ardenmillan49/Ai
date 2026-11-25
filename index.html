@@ -92,8 +92,13 @@ function halo(x,y,r,c){const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorS
 halo(cx-R*.14,cy-R*.31,R*1.22,dark?'rgba(35,126,224,.18)':'rgba(109,205,233,.20)');
 halo(cx+R*.20,cy+R*.28,R*1.1,dark?'rgba(204,45,110,.13)':'rgba(244,153,169,.19)');
 halo(cx,cy,R*1.22,dark?'rgba(91,64,190,.10)':'rgba(137,133,237,.13)');
+if(reference){
+  const first=rails[0][0].el.getBoundingClientRect();
+  const last=rails[0][6].el.getBoundingClientRect();
+  const right=rails[1][0].el.getBoundingClientRect().left-base.left;
+  if(drawReference(ctx,leftEnd,right,first.top-base.top,last.bottom-base.top,t,angle,tilt,pulse,zoom,trailAmount,state.paths,dark)){rendered=0;return;}
+}
 railLinks(cx,cy,R);
-if(reference && drawReference(ctx,cx,cy,R,t,angle,tilt,pulse,trailAmount,state.paths,dark)){rendered=0;return;}
 const rotY=angle+.20*Math.sin(t*.27)+.08*Math.sin(t*.11),rotX=tilt+.14*Math.sin(t*.37),ca=Math.cos(rotY),sa=Math.sin(rotY),cb=Math.cos(rotX),sb=Math.sin(rotX);
 const breathe=1+.034*Math.sin(t*1.48)+.018*Math.sin(t*.51)+.085*pulse;
 const [flow,warp,energy,heat]=visual;
@@ -187,6 +192,7 @@ setSpeed(speed);setDensity(W<650?540:960);
 function animate(now){requestAnimationFrame(animate);const dt=clamp((now-last)/1000,0,.10);last=now;frame++;if(now-fpsAt>=1000){const fps=frame*1000/(now-fpsAt);$('fps').textContent=Math.round(fps)+' FPS';smoothedFPS=mix(smoothedFPS,fps,.55);if(quality==='auto'&&!paused){if(smoothedFPS<38)renderLimit=Math.max(120,Math.floor(renderLimit*.80/30)*30);else if(smoothedFPS>54)renderLimit=Math.min(state.paths,renderLimit+90);}frame=0;fpsAt=now;}
 if(!paused){t+=dt*speed;modeName=visualMode==='auto'?['calm','processing','quantum','overload'][Math.floor(t/12)%4]:visualMode;const target=presets[modeName];for(let i=0;i<4;i++)visual[i]=mix(visual[i],target[i],1-Math.exp(-dt*2.6));pulse*=Math.exp(-dt*2.8);if(source==='DEMO'){state.activity=.56+.25*Math.sin(t*.62);state.signal=-.088+.12*Math.sin(t*.24)+.04*Math.sin(t*.8);state.confidence=.71+.15*Math.sin(t*.32+1);state.pressure=.42+.24*Math.sin(t*.8+2);}dirty=true;}
 if(now-lastUI>350){ui();lastUI=now;}if(dirty){draw(dt);dirty=false;}}
+window.addEventListener('reference-ready',()=>{dirty=true;});
 requestAnimationFrame(animate);
 </script>
 </body>
