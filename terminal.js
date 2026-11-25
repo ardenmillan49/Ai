@@ -20,6 +20,22 @@ textile.onload = () => {
   surface.width = textile.naturalWidth;
   surface.height = textile.naturalHeight;
   paint.drawImage(textile, 0, 0);
+  // Isolate the soft orb contour once. All external lines are now native paths
+  // on the display canvas, with no low-resolution cable texture underneath.
+  const mask=document.createElement('canvas');
+  mask.width=surface.width;mask.height=surface.height;
+  const m=mask.getContext('2d');
+  m.fillStyle='#fff';m.shadowColor='#fff';m.shadowBlur=5;
+  m.beginPath();m.moveTo(106,176);
+  m.bezierCurveTo(105,107,165,33,223,34);
+  m.bezierCurveTo(248,28,256,48,277,38);
+  m.bezierCurveTo(302,23,332,52,348,79);
+  m.bezierCurveTo(371,111,384,159,379,198);
+  m.bezierCurveTo(375,251,330,300,280,316);
+  m.bezierCurveTo(233,331,170,306,140,265);
+  m.bezierCurveTo(116,238,104,207,106,176);m.closePath();m.fill();
+  paint.globalCompositeOperation='destination-in';paint.drawImage(mask,0,0);
+  paint.globalCompositeOperation='source-over';
   pixels = paint.getImageData(0, 0, surface.width, surface.height).data;
   framePixels = paint.createImageData(surface.width, surface.height);
   columns = Math.ceil(surface.width / meshStep) + 1;
@@ -28,88 +44,122 @@ textile.onload = () => {
   window.dispatchEvent(new Event("reference-ready"));
 };
 
-// Digitized strand centerlines, sampled every four source pixels from each rail.
-// The last samples extend under the rim so each pulse dissolves into the orb.
-const cableSamples = [
-  [
-    [26,29,31,38,46,54,62,68,72,73,73,75,79,84,92,91,88,85,88,92,95,98,100,104,106,107,112,113,112,112,112],
-    [80,84,91,92,99,108,115,117,124,125,125,126,129,133,135,128,129,129,131,132,133,134,135,136,136,137,137,137,137,138,138],
-    [133,135,133,131,129,128,126,128,128,125,125,126,129,133,138,144,145,143,146,146,143,149,155,159,164,164,164,164,164,165,165],
-    [187,186,186,184,183,180,179,173,174,177,177,177,176,182,184,188,184,184,185,186,183,182,185,187,191,191,191,192,191,192,191],
-    [240,239,239,238,236,234,233,236,232,230,230,229,226,222,218,225,226,226,224,223,222,221,220,221,220,219,218,218,218,218,223],
-    [293,292,293,291,289,287,285,283,282,282,282,281,276,271,270,276,274,271,268,264,261,258,255,252,250,247,246,244,243,243,244],
-    [346,340,330,321,316,308,301,294,283,282,282,281,276,271,263,256,262,257,251,244,238,239,240,241,230,219,218,218,218,218,223]
-  ],
-  [
-    [26,33,40,41,45,54,61,67,74,73,73,74,78,83,88,86,90,85,87,91,94,97,100,103,106,108,109,112,112,112,111],
-    [80,84,92,93,99,107,108,115,123,125,125,126,129,132,131,127,129,130,131,132,133,134,135,136,136,136,137,137,137,137,136],
-    [133,135,135,131,129,128,126,129,129,125,125,126,129,132,137,142,147,144,145,147,142,148,155,159,165,164,164,165,164,161,161],
-    [187,186,186,184,183,181,179,178,178,177,177,177,176,174,171,174,173,177,185,186,188,183,185,188,191,191,191,191,191,191,191],
-    [240,239,239,238,236,234,232,235,231,230,230,229,227,222,221,227,228,229,224,223,222,221,226,225,222,219,218,218,219,221,221],
-    [293,292,293,291,289,287,285,284,283,282,282,281,277,271,268,269,264,259,266,265,261,258,255,252,249,248,245,241,243,243,243],
-    [346,340,330,329,320,308,298,290,283,282,282,281,277,271,264,261,264,258,251,245,239,233,228,225,222,219,218,218,219,221,221]
-  ],
-
+// Paths and their distance tables use the same two cubics. This keeps the
+// highlight centered through crossings and gives it a constant travel speed.
+const junctions=[73,125,178,230,283];
+const routing=[
+  [0,0,0],[0,1,2],[1,0,1],[1,2,3],[2,1,0],[2,2,2],[3,1,3],
+  [3,3,2],[4,2,4],[4,3,5],[5,4,4],[5,2,3],[6,4,5],[6,3,4]
 ];
-const cableRoutes = cableSamples.map((side,sideIndex)=>side.map(samples=>{
-  let length=0;
-  return samples.map((y,i)=>{
-    if(i)length+=Math.hypot(4,y-samples[i-1]);
-    return {x:sideIndex?494-4*i:4*i,y,length};
-  });
-}));
-
-// The mesh stores inverse displacements. Follow the same moving strand by
-// iterating its inverse before drawing a pulse in output pixel coordinates.
-function cablePosition(route,distance){
-  let i=1;
-  while(i<route.length-1 && route[i].length<distance)i++;
-  const a=route[i-1],b=route[i];
-  const u=Math.max(0,Math.min(1,(distance-a.length)/(b.length-a.length)));
-  const sx=a.x+(b.x-a.x)*u,sy=a.y+(b.y-a.y)*u;
-  let x=sx,y=sy;
-  for(let pass=0;pass<2;pass++){
-    const gx=Math.max(0,Math.min(columns-1.001,x/meshStep));
-    const gy=Math.max(0,Math.min(rows-1.001,y/meshStep));
-    const col=Math.floor(gx),row=Math.floor(gy),fx=gx-col,fy=gy-row;
-    const n=(row*columns+col)*2,m=n+columns*2;
-    x=sx-((1-fx)*nodes[n]+fx*nodes[n+2])*(1-fy)-((1-fx)*nodes[m]+fx*nodes[m+2])*fy;
-    y=sy-((1-fx)*nodes[n+1]+fx*nodes[n+3])*(1-fy)-((1-fx)*nodes[m+1]+fx*nodes[m+3])*fy;
+let cableCache;
+function cubicLeg(path,samples,a,b,handle){
+  const x1=a.x+(b.x-a.x)*handle,x2=b.x-(b.x-a.x)*handle;
+  path.bezierCurveTo(x1,a.y,x2,b.y,b.x,b.y);
+  for(let k=1;k<=32;k++){
+    const t=k/32,v=1-t,p=samples[samples.length-1];
+    const x=v*v*v*a.x+3*v*v*t*x1+3*v*t*t*x2+t*t*t*b.x;
+    const y=(v*v*v+3*v*v*t)*a.y+(3*v*t*t+t*t*t)*b.y;
+    samples.push({x,y,d:p.d+Math.hypot(x-p.x,y-p.y)});
   }
-  return {x,y};
 }
-
-function drawInboundPulses(t,boost,trails,dark){
-  paint.save();
-  paint.lineCap='round';paint.lineJoin='round';
-  cableRoutes.forEach((side,s)=>side.forEach((route,lane)=>{
-    const length=route[route.length-1].length,tail=12+trails*15;
-    const period=2.25+(lane%3)*.17;
-    const phase=(t/period+lane*.381966+s*.23)%1;
-    const head=phase*(length+tail+52);
-    if(head>length+tail)return;
-    const cyan=(lane+s)%3===0;
-    const ink=cyan?(dark?'#53f4ff':'#008dae'):(dark?'#bf99ff':'#7343d6');
-    const fade=Math.min(1,head/8,(length+tail-head)/tail);
-    const from=Math.max(0,head-tail),to=Math.min(length,head);
-    let p=cablePosition(route,from);
-    for(let k=1;k<=8;k++){
-      const d=from+(to-from)*k/8, q=cablePosition(route,d);
+function buildCableField(left,right,top,height,centerWidth,sideSpan,zoom){
+  const unit=height/375,cx=left+sideSpan+centerWidth*143/292;
+  const routes=[],hubs=[],ports=[];
+  for(let side=0;side<2;side++){
+    const sign=side?-1:1,edge=side?right:left;
+    // Match the photographed rim. Only the free spans expand in cinema view.
+    const nodes=junctions.map((y,j)=>({
+      x:edge+sign*sideSpan*(.30+.045*Math.cos(j*Math.PI*.5)),
+      y:top+y*unit
+    }));
+    hubs.push(...nodes);
+    for(let i=0;i<7;i++)ports.push({x:edge,y:top+(26+i*53.3)*unit});
+    routing.forEach(([lane,hub,slot],i)=>{
+      const y=(slot-2.5)*25.4;
+      const rim=Math.sqrt(1-(y/145)**2)*centerWidth*134/292;
+      const a=ports[side*7+lane],b=nodes[hub];
+      const end={x:cx-sign*rim*(.84+.16*zoom),y:top+(181+y)*unit};
+      const path=new Path2D(),samples=[{x:a.x,y:a.y,d:0}];path.moveTo(a.x,a.y);
+      cubicLeg(path,samples,a,b,.42);
+      cubicLeg(path,samples,b,end,.42+.09*(i%3));
+      routes.push({path,samples,length:samples[samples.length-1].d,i,side,
+        hue:[262,197,239,278][(i+side*2)%4],hub:b,hubDistance:samples[32].d});
+    });
+  }
+  return {routes,hubs,ports};
+}
+function onCable(route,distance){
+  const points=route.samples;
+  let lo=0,hi=points.length-1;
+  while(hi-lo>1){const m=(hi+lo)>>1;if(points[m].d<distance)lo=m;else hi=m;}
+  const a=points[lo],b=points[hi],u=Math.max(0,Math.min(1,(distance-a.d)/(b.d-a.d||1)));
+  return {x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,angle:Math.atan2(b.y-a.y,b.x-a.x)};
+}
+function emitLight(ctx,x,y,r,hue,alpha){
+  if(alpha<.01)return;
+  const gradient=ctx.createRadialGradient(x,y,0,x,y,r);
+  gradient.addColorStop(0,'hsla('+hue+',98%,68%,'+alpha+')');
+  gradient.addColorStop(.32,'hsla('+hue+',95%,65%,'+alpha*.54+')');
+  gradient.addColorStop(1,'hsla('+hue+',92%,65%,0)');
+  ctx.fillStyle=gradient;ctx.fillRect(x-r,y-r,2*r,2*r);
+}
+function renderCables(ctx,left,right,top,height,width,span,zoom,t,pulse,trails,dark){
+  const key=[left,right,top,height,width,span,zoom].join('/');
+  if(!cableCache||cableCache.key!==key)
+    cableCache={...buildCableField(left,right,top,height,width,span,zoom),key};
+  const {routes,hubs,ports}=cableCache,unit=height/375;
+  ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
+  for(const route of routes){
+    const front=route.i%3!==1;
+    ctx.lineWidth=Math.max(.45,(front?1.03:.68)*unit);
+    ctx.strokeStyle='hsla('+route.hue+',46%,'+(dark?'75%':'36%')+','+(front?.55:.28)+')';
+    ctx.stroke(route.path);
+  }
+  for(const p of hubs.concat(ports)){
+    ctx.fillStyle=dark?'#9b9ad4':'#78709f';ctx.beginPath();
+    ctx.arc(p.x,p.y,1.65*unit,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle=dark?'#ecf4ff':'#f6f3ff';ctx.beginPath();
+    ctx.arc(p.x,p.y,.68*unit,0,Math.PI*2);ctx.fill();
+  }
+  for(const route of routes){
+    const {i,side,length,hue}=route;
+    const tail=(13+trails*24)*unit;
+    const speed=(92+9*(i%4))*unit;
+    const cycle=length+tail+speed*(1.15+.28*(i%4));
+    const offset=(i*.618034+side*.371)%1;
+    const head=(t*speed+offset*cycle)%cycle;
+    if(head>length+tail)continue;
+    const power=Math.min(1,head/(6*unit),(length+tail-head)/tail);
+    const x0=Math.max(0,head-tail),x1=Math.min(head,length);
+    const tip=onCable(route,x1);
+    const flash=Math.max(0,1-Math.abs(head-route.hubDistance)/(12*unit));
+    emitLight(ctx,route.hub.x,route.hub.y,(5+4*flash)*unit,hue,.48*flash);
+    const ring=(head-route.hubDistance)/(speed*.24);
+    if(ring>=0 && ring<1){
+      ctx.strokeStyle='hsla('+hue+',83%,'+(dark?77:55)+'%,'+(.44*(1-ring)**2)+')';
+      ctx.lineWidth=.85*unit;ctx.beginPath();
+      ctx.arc(route.hub.x,route.hub.y,(1.8+5.2*ring)*unit,0,Math.PI*2);ctx.stroke();
+    }
+    let last=onCable(route,x0);
+    for(let j=1;j<=12;j++){
+      const d=x0+(x1-x0)*j/12,p=onCable(route,d);
       const strength=Math.max(0,1-(head-d)/tail);
-      paint.strokeStyle=ink;
-      paint.globalAlpha=fade*(.14+.78*strength);
-      paint.lineWidth=1.3+2.3*strength+boost;
-      paint.beginPath();paint.moveTo(p.x,p.y);paint.lineTo(q.x,q.y);paint.stroke();
-      p=q;
+      ctx.strokeStyle='hsla('+hue+',87%,'+(dark?72:45)+'%,'+(.94*power*strength)+')';
+      ctx.lineWidth=(.55+2.35*strength*strength)*unit;
+      ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(p.x,p.y);ctx.stroke();last=p;
     }
-    if(head<length){
-      const arrival=Math.min(1,(length-head)/9);
-      paint.globalAlpha=fade*arrival;
-      paint.fillStyle=ink;paint.beginPath();paint.arc(p.x,p.y,2.6+boost,0,Math.PI*2);paint.fill();
-      paint.fillStyle='#efffff';paint.beginPath();paint.arc(p.x,p.y,1.15,0,Math.PI*2);paint.fill();
-    }
-  }));
-  paint.restore();
+    const arrival=Math.max(0,1-Math.abs(head-length)/(14*unit));
+    if(arrival){const rim=route.samples[route.samples.length-1];emitLight(ctx,rim.x,rim.y,10*unit,hue,.6*arrival);}
+    if(head>length)continue;
+    emitLight(ctx,tip.x,tip.y,(6+2*pulse)*unit,hue,.55*power);
+    ctx.save();ctx.translate(tip.x,tip.y);ctx.rotate(tip.angle);
+    ctx.scale(unit,unit);ctx.globalAlpha=power;
+    ctx.fillStyle='hsl('+hue+',87%,'+(dark?71:49)+'%)';
+    ctx.beginPath();ctx.ellipse(0,0,3,1.65,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#f7ffff';ctx.beginPath();ctx.ellipse(.3,0,1.7,.85,0,0,Math.PI*2);ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
 }
 
 function animateFilaments(t, yaw, pitch, pulse, zoom, trails, paths, dark) {
@@ -155,18 +205,21 @@ function animateFilaments(t, yaw, pitch, pulse, zoom, trails, paths, dark) {
         const px=Math.max(0,Math.min(w-1.001,x+ox)), py=Math.max(0,Math.min(h-1.001,y+oy));
         const ix=px|0, iy=py|0, u=px-ix, f=py-iy;
         const src=(iy*w+ix)*4, below=src+w*4, dst=(y*w+x)*4;
+        const opacity=pixels[src+3];
+        output[dst+3]=opacity;
+        if(!opacity)continue;
         for(let c=0;c<3;c++){
           const top=pixels[src+c]+(pixels[src+4+c]-pixels[src+c])*u;
           const bottom=pixels[below+c]+(pixels[below+4+c]-pixels[below+c])*u;
           const value=top+(bottom-top)*f;
           output[dst+c]=dark?255-value:value;
         }
-        output[dst+3]=255;
+
       }
     }
   }
   paint.putImageData(framePixels,0,0);
-  drawInboundPulses(t,pulse,trails,dark);
+
 }
 
 // Each filament has its own closed orbit. A bright section travels along it
@@ -238,6 +291,7 @@ function drawReference(context,left,right,top,bottom,t,yaw,pitch,pulse,zoom,trai
   // orb's aspect ratio and the attachment points at both rails.
   const centerWidth=Math.min(width*.72,height*292/375);
   const side=(width-centerWidth)/2;
+  renderCables(context,left,right,top,height,centerWidth,side,zoom,t,pulse,trails,dark);
   const source=[0,100,392,surface.width], target=[left,left+side,right-side,right];
   for(let i=0;i<3;i++){
     context.drawImage(surface,source[i],0,source[i+1]-source[i],surface.height,
