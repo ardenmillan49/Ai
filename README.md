@@ -8,7 +8,7 @@ From the repository root, run `python3 -m http.server 8080` and open http://loca
 
 ## Controls
 
-Drag to orbit, scroll/pinch to zoom. Use the dashboard to adjust speed, density, glow, and palette; pause/resume animation or reset the camera. Reduced-motion preferences are respected. Demo telemetry is simulated, not live financial data.
+Drag to orbit, scroll/pinch to zoom. Use the dashboard to adjust speed, density, glow, palette, and canvas theme; pause/resume animation or reset the camera. Animation starts automatically; reduced-motion preferences lower the initial speed. Use Pause to stop motion, and Resume to restart. The stage has a running/paused indicator and frame-rate counter. Reference/light mode uses layered colored trajectories; Neon/dark mode enables bloom. Demo telemetry is simulated, not live financial data.
 
 ## Live integration
 
