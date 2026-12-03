@@ -79,7 +79,7 @@ test('serves both source snapshots through the existing Node entrypoint without 
   assert.equal((await get('/api/large-balance-evidence?asset=BTC')).status,400);
   assert.equal((await get('/.orb-data/large-balance-eth.json')).status,404);
   assert.deepEqual(await (await get('/api/btc-balance-evidence')).json(),{btc:true});
-  assert.match(await (await get('/')).text(),/large-evidence.js\?v=1/);
+  assert.match(await (await get('/')).text(),/large-evidence.js\?v=2/);
   assert.equal((await get('/large-evidence.js')).status,200);
 });
 

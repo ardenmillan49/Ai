@@ -5,6 +5,7 @@ const path=require('node:path');
 const {createCollector}=require('./multi-flow.cjs');
 const {createBalanceReader}=require('./btc-balances.cjs');
 const {createLargeBalanceCollector}=require('./large-balances.cjs');
+const {COUNT:rankedCount,ethRanked,solRanked}=require('./ranked-balances.cjs');
 const assets=new Map([
  ['/', ['index.html','text/html']],['/index.html',['index.html','text/html']],
  ['/classic.html',['classic.html','text/html']],['/v3.html',['v3.html','text/html']],['/gpu.html',['gpu.html','text/html']],
@@ -72,13 +73,22 @@ async function run(){
   const collector=createCollector(adapters,{stateFile:path.join(stateDir,'minute-flow.json')});
   await collector.begin();
   const largeBalances=createLargeBalanceCollector({stateDir});
-  await largeBalances.begin();
-  const server=makeServer(collector,{readLargeBalances:largeBalances.snapshot});
+  const token=process.env.SOLSCAN_API_KEY?.trim();
+  const rankedBalances=createLargeBalanceCollector({stateDir,assets:token?['ETH','SOL']:['ETH'],
+    count:rankedCount,fileTag:'-ranked',retryMinutes:180,
+    scopes:{ETH:'blockscout-top2000-noncontract-v1',SOL:'solscan-native-sol-top2000-v1'},
+    readTotal:(asset,{signal})=>asset==='ETH'?ethRanked(fetch,{signal}):solRanked(fetch,{signal,token})});
+  await Promise.all([largeBalances.begin(),rankedBalances.begin()]);
+  const readLargeBalances=asset=>{
+    const snapshot=rankedBalances.snapshot(asset)||largeBalances.snapshot(asset);
+    return snapshot&&{...snapshot,target:rankedCount,rankingConfigured:asset==='ETH'||Boolean(token)};
+  };
+  const server=makeServer(collector,{readLargeBalances});
   server.listen(Number(process.env.PORT||8080),process.env.HOST||'127.0.0.1',()=>console.log('Market dashboard listening at '+JSON.stringify(server.address())));
   let stopping=false;
   async function stop(){
     if(stopping)return;stopping=true;
-    server.close();try{await Promise.all([collector.stop(),largeBalances.stop()]);}catch(e){console.error(e.message);}
+    server.close();try{await Promise.all([collector.stop(),largeBalances.stop(),rankedBalances.stop()]);}catch(e){console.error(e.message);}
   }
   process.on('SIGINT',stop);process.on('SIGTERM',stop);
 }

@@ -59,15 +59,16 @@ function solTotal(data, size=COUNT) {
   return sum;
 }
 
-async function fetchTotal(asset, fetcher) {
-  const opts = {redirect:'error', signal:AbortSignal.timeout(10_000)};
+async function fetchTotal(asset, fetcher, {signal}={}) {
+  const requestSignal=()=>{const t=AbortSignal.timeout(10_000);return signal?AbortSignal.any([signal,t]):t;};
+  const opts = {redirect:'error', signal:requestSignal()};
   if (asset === 'ETH') {
     const res = await fetcher(ETH, opts);
     if (!res.ok) throw Error('Ethereum source unavailable');
     return ethTotal(await res.json());
   }
   async function accounts(endpoint, addresses) {
-    const res = await fetcher(endpoint, {...opts, signal:AbortSignal.timeout(10_000),
+    const res = await fetcher(endpoint, {...opts, signal:requestSignal(),
       method:'POST', headers:{'content-type':'application/json'},
       body:JSON.stringify({jsonrpc:'2.0', id:1, method:'getMultipleAccounts', params:[addresses,
         {commitment:'finalized',encoding:'base64',dataSlice:{offset:0,length:0}}]})});
@@ -80,6 +81,7 @@ async function fetchTotal(asset, fetcher) {
   try {
     return (await accounts(SOL,solPanel)).total;
   } catch {
+    signal?.throwIfAborted();
     // The fallback limits each request to 10 addresses. Require both batches close in slot.
     const [a,b] = await Promise.all([accounts(SOL_FALLBACK,solPanel.slice(0,10)),accounts(SOL_FALLBACK,solPanel.slice(10))]);
     if (Math.abs(a.slot-b.slot)>256 || a.total+b.total>limit.SOL) throw Error('Inconsistent Solana snapshots');
@@ -87,17 +89,20 @@ async function fetchTotal(asset, fetcher) {
   }
 }
 
-function createLargeBalanceCollector({stateDir, now=Date.now, fetcher=globalThis.fetch, readTotal=asset=>fetchTotal(asset,fetcher)} = {}) {
-  const records = new Map(ASSETS.map(asset=>[asset,new Map()]));
+function createLargeBalanceCollector({stateDir, now=Date.now, fetcher=globalThis.fetch,
+  readTotal=(asset,opts)=>fetchTotal(asset,fetcher,opts), assets=ASSETS, count=COUNT,
+  fileTag='', scopes=scope, retryMinutes=60} = {}) {
+  const records = new Map(assets.map(asset=>[asset,new Map()]));
+  const cancel=new AbortController();
   const jobs = new Map(), retryAt = new Map();
   let timer, stopping = false;
-  const file = asset => path.join(stateDir,'large-balance-'+asset.toLowerCase()+'.json');
+  const file = asset => path.join(stateDir,'large-balance-'+asset.toLowerCase()+fileTag+'.json');
 
   async function restore(asset) {
     if (!stateDir) return;
     try {
       const data = JSON.parse(await fs.readFile(file(asset),'utf8'));
-      if (data?.scope !== scope[asset] || !Array.isArray(data.points)) return;
+      if (data?.scope !== scopes[asset] || !Array.isArray(data.points)) return;
       const points = records.get(asset);
       for (const p of data.points.slice(-32)) {
         if (!Number.isSafeInteger(p?.at) || p.at > now() || p.at < now() - 32 * DAY) continue;
@@ -114,19 +119,19 @@ function createLargeBalanceCollector({stateDir, now=Date.now, fetcher=globalThis
     if (stopping) return;
     if (jobs.has(asset)) return jobs.get(asset);
     if (pts.has(date) || time < (retryAt.get(asset) ?? -Infinity)) return;
-    retryAt.set(asset,time+60*MINUTE);
-    const job = Promise.resolve().then(()=>readTotal(asset)).then(async raw=>{
+    retryAt.set(asset,time+retryMinutes*MINUTE);
+    const job = Promise.resolve().then(()=>readTotal(asset,{signal:cancel.signal})).then(async raw=>{
       const at = now();
       if (typeof raw!=='bigint' || raw<=0n || raw>limit[asset]) throw Error('Invalid capture');
       const next = new Map([...pts].filter(([,p])=>p.at>=at-30*DAY));
       next.set(observedDate(at),{at,raw:raw.toString()});
       if (stateDir) {
         const name = file(asset);
-        await fs.writeFile(name+'.tmp',JSON.stringify({scope:scope[asset],points:[...next.values()]}),{mode:0o600});
+        await fs.writeFile(name+'.tmp',JSON.stringify({scope:scopes[asset],points:[...next.values()]}),{mode:0o600});
         await fs.rename(name+'.tmp',name);
       }
       records.set(asset,next);
-    }).catch(()=>{console.warn(asset+' on-chain snapshot unavailable; retrying later');})
+    }).catch(()=>{if(!stopping)console.warn(asset+' on-chain snapshot unavailable ('+count+' addresses); retrying later');})
       .finally(()=>jobs.delete(asset));
     jobs.set(asset,job);
     return job;
@@ -139,13 +144,13 @@ function createLargeBalanceCollector({stateDir, now=Date.now, fetcher=globalThis
     if (!recent || time-recent.at>36*60*MINUTE) return null;
     const baseline = pts.get(observedDate(recent.at-7*DAY));
     const total = BigInt(recent.raw);
-    return {asset,count:COUNT,asOf:recent.at,total:asCoin(total,asset),
+    return {asset,count,asOf:recent.at,total:asCoin(total,asset),
       start:baseline?.at ?? null,change:baseline ? asCoin(total-BigInt(baseline.raw),asset) : null};
   }
 
-  const tick = ()=>Promise.all(ASSETS.map(collect));
+  const tick = ()=>Promise.all(assets.map(collect));
   async function begin() {
-    await Promise.all(ASSETS.map(restore));
+    await Promise.all(assets.map(restore));
     if (stopping) return;
     void tick();
     timer=setInterval(()=>void tick(),15*MINUTE);
@@ -153,6 +158,7 @@ function createLargeBalanceCollector({stateDir, now=Date.now, fetcher=globalThis
   }
   async function stop() {
     stopping=true;
+    cancel.abort();
     clearInterval(timer);
     await Promise.allSettled(jobs.values());
   }
