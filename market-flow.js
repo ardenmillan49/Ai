@@ -6,20 +6,21 @@
   'use strict';
   const MINUTE=60000,hosts=['https://data-api.binance.vision','https://api.binance.com'];
   const windows={60:60,1440:1440};
-  function sum(rows,start,end){
+  function sum(rows,start,end,units='quote'){
+    const [totalIndex,buyIndex]=units==='base'?[5,9]:[7,10];
     if(!Array.isArray(rows)||rows.length!==(end-start)/MINUTE)throw Error('Incomplete minute coverage');
     let buy=0,total=0;
     rows.forEach((row,i)=>{
-      const t=start+i*MINUTE, all=Number(row?.[7]), buys=Number(row?.[10]);
+      const t=start+i*MINUTE, all=Number(row?.[totalIndex]), buys=Number(row?.[buyIndex]);
       if(!Array.isArray(row)||row.length<11||row[0]!==t||row[6]!==t+MINUTE-1||
-         row[7]===''||row[7]==null||row[10]===''||row[10]==null||
+         row[totalIndex]===''||row[totalIndex]==null||row[buyIndex]===''||row[buyIndex]==null||
          !Number.isFinite(all)||!Number.isFinite(buys)||all<0||buys<0||buys>all)throw Error('Invalid minute coverage');
       buy+=buys;total+=all;
     });
     if(!Number.isFinite(total)||!Number.isFinite(buy))throw Error('Invalid totals');
     return {buy,sell:total-buy,total,bidShare:total?buy/total:null,askShare:total?(total-buy)/total:null,asOf:end};
   }
-  async function load(asset,minutes,{signal,now=Date.now(),fetchImpl=fetch}={}){
+  async function load(asset,minutes,{signal,now=Date.now(),fetchImpl=fetch,units='quote'}={}){
     if(!['BTC','ETH','SOL'].includes(asset)||!windows[minutes])throw Error('Invalid market window');
     const end=Math.floor(now/MINUTE)*MINUTE,start=end-minutes*MINUTE;
     const slices=[];
@@ -38,14 +39,14 @@
           const r=await fetchImpl(url,{credentials:'omit',signal:ctl.signal});
           if(r.status===429||r.status===418){const e=Error('Rate limited');e.rateLimit=true;throw e;}
           if(!r.ok)throw Error('HTTP '+r.status);
-          const rows=await r.json();sum(rows,a,b);return rows;
+          const rows=await r.json();sum(rows,a,b,units);return rows;
         }catch(e){if(e.rateLimit||ctl.signal.aborted||host===hosts.at(-1))throw e;}
       }
     }
     try {
       const blocks=[];
       for(const [a,b] of slices)blocks.push(await read(a,b));
-      return {...sum(blocks.flat(),start,end),asset,minutes};
+      return {...sum(blocks.flat(),start,end,units),asset,minutes};
     }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
   }
   function bookSampler(){

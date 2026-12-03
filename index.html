@@ -16,7 +16,7 @@
 .orb-caption{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:9px;letter-spacing:.12em;color:var(--muted);pointer-events:none}
 @media(max-width:700px){.viewport{min-height:400px}.stage.cinema .viewport{grid-template-columns:52px minmax(0,1fr) 52px}.stage.cinema .tile label{font-size:6px}.stage.cinema .controls{max-height:35vh;overflow:auto}.orb-caption{font-size:7px}}
 </style><link rel="stylesheet" href="terminal.css?v=spot-1">
-<link rel="stylesheet" href="market-visuals.css?v=2">
+<link rel="stylesheet" href="market-visuals.css?v=3">
 </head>
 <body class="spot-active"><nav class="asset-picker" aria-label="Binance Spot market"><strong>BINANCE SPOT</strong><button data-asset="BTC">BTC</button><button data-asset="ETH">ETH</button><button data-asset="SOL">SOL</button><small>/ USDT</small></nav><section class="mv mv-share spot-only" aria-labelledby="mv-share-heading">
 <div class="mv-header"><div><p class="mv-kicker">GLOBAL MARKET CAP</p><h2 id="mv-share-heading">Market share</h2></div><span class="mv-chip" id="mv-share-state" role="status">Loading CoinGecko…</span></div>
@@ -24,11 +24,12 @@
 <div class="mv-share-labels" id="mv-share-labels"><span>BTC <b>—</b></span><span>ETH <b>—</b></span><span>SOL <b>—</b></span><span>Other <b>—</b></span></div>
 </section>
 <section class="mv mv-book spot-only" aria-labelledby="mv-book-heading">
-<div class="mv-header"><div><p class="mv-kicker">01 / EXECUTED TRADES</p><h2 id="mv-book-heading">Buy vs. sell <span class="mv-muted">flow</span></h2></div><div class="mv-periods" role="group" aria-label="Executed trade lookback"><button type="button" data-flow-minutes="60" aria-pressed="true">1H</button><button type="button" data-flow-minutes="1440" aria-pressed="false">24H</button></div></div>
+<div class="mv-header"><div><p class="mv-kicker">01 / EXECUTED TRADES</p><h2 id="mv-book-heading">Buy vs. sell <span class="mv-muted">flow</span></h2></div><div class="mv-flow-controls"><div class="mv-periods" role="group" aria-label="Market data source"><button type="button" data-flow-source="binance" aria-pressed="true">Binance</button><button type="button" data-flow-source="combined" aria-pressed="false">Combined</button></div><div class="mv-periods" role="group" aria-label="Executed trade lookback"><button type="button" data-flow-minutes="60" aria-pressed="true">1H</button><button type="button" data-flow-minutes="1440" aria-pressed="false">24H</button></div></div></div>
 <div class="mv-book-totals"><div><span>AGGRESSIVE BUYS</span><strong id="mv-bid-pct">—</strong><small id="mv-bid-usdt">—</small></div><div><span>AGGRESSIVE SELLS</span><strong id="mv-ask-pct">—</strong><small id="mv-ask-usdt">—</small></div></div>
 <div class="mv-bar" id="mv-book-bar" role="img" aria-label="Executed trade flow unavailable"><i id="mv-buy"></i><i id="mv-sell"></i><b aria-hidden="true"></b></div>
 <div class="mv-flow-status"><span class="mv-chip" id="mv-book-state" role="status">Loading executed trades…</span><p class="mv-caption" id="mv-book-caption">Binance Spot · USDT traded · completed minutes</p></div>
-<div class="mv-executed"><span>RESTING BOOK <small>60S AVG</small></span><div class="mv-bar" id="mv-flow-bar" role="img" aria-label="Resting order-book average unavailable"><i id="mv-flow-buy"></i><i id="mv-flow-sell"></i><b aria-hidden="true"></b></div><b id="mv-flow-text">Collecting order book…</b></div>
+<details class="mv-coverage" id="mv-coverage" hidden><summary id="mv-coverage-label">Source coverage</summary><ol id="mv-venues"></ol></details>
+<div class="mv-executed"><span>BINANCE BOOK <small>60S AVG</small></span><div class="mv-bar" id="mv-flow-bar" role="img" aria-label="Resting order-book average unavailable"><i id="mv-flow-buy"></i><i id="mv-flow-sell"></i><b aria-hidden="true"></b></div><b id="mv-flow-text">Collecting order book…</b></div>
 </section>
 <div id="sheet"><article id="terminal">
 <header class="spot-only"><div><h1><i class="mark"></i> QuantBot</h1><small id="pairName">BTC/USDT</small></div><div class="headstats"><div><strong id="livePrice">—</strong><small>LAST · USDT</small></div><div><strong id="liveSpread">—</strong><small>SPREAD · USDT</small></div><div><strong id="feedTime">—</strong><small>LAST RECEIVED · UTC</small></div><span class="tag" role="status" id="feedStatus">CONNECTING</span></div></header>
@@ -228,6 +229,6 @@ if(!paused){flowClock+=dt*speed;t+=dt*speed*(window.spotFeed?.active ? .22+1.55*
 if(now-lastUI>350){ui();lastUI=now;}if(dirty){draw(dt);dirty=false;}}
 window.addEventListener('reference-ready',()=>{dirty=true;});
 requestAnimationFrame(animate);
-</script><script src="spot.js?v=2"></script><script src="market-support.js?v=1"></script><script src="market-flow.js?v=1"></script><script src="market-visuals.js?v=2"></script>
+</script><script src="spot.js?v=2"></script><script src="market-support.js?v=1"></script><script src="market-flow.js?v=2"></script><script src="market-visuals.js?v=3"></script>
 </body>
 </html>

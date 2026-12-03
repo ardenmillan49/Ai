@@ -1,0 +1,56 @@
+'use strict';
+const http=require('node:http');
+const fs=require('node:fs/promises');
+const path=require('node:path');
+const {createCollector}=require('./multi-flow.cjs');
+const assets=new Map([
+ ['/', ['index.html','text/html']],['/index.html',['index.html','text/html']],
+ ['/classic.html',['classic.html','text/html']],['/v3.html',['v3.html','text/html']],['/gpu.html',['gpu.html','text/html']],
+ ['/orb.js',['orb.js','text/javascript']],['/orb-motion.webp',['orb-motion.webp','image/webp']],
+ ['/spot.js',['spot.js','text/javascript']],['/terminal.js',['terminal.js','text/javascript']],
+ ['/market-flow.js',['market-flow.js','text/javascript']],['/market-visuals.js',['market-visuals.js','text/javascript']],
+ ['/market-support.js',['market-support.js','text/javascript']],['/terminal.css',['terminal.css','text/css']],
+ ['/market-visuals.css',['market-visuals.css','text/css']]
+]);
+function json(res,status,body){
+  res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});
+  res.end(JSON.stringify(body));
+}
+function makeServer(collector){
+  return http.createServer(async(req,res)=>{
+    if(!['GET','HEAD'].includes(req.method)){res.writeHead(405,{'allow':'GET, HEAD'});res.end();return;}
+    let url;try{url=new URL(req.url,'http://localhost');}catch{json(res,400,{error:'Invalid URL'});return;}
+    if(url.pathname==='/api/market-flow'){
+      const asset=url.searchParams.get('asset'),minutes=Number(url.searchParams.get('minutes'));
+      if(!['BTC','ETH','SOL'].includes(asset)||![60,1440].includes(minutes)){json(res,400,{error:'Invalid asset or window'});return;}
+      try{json(res,200,await collector.snapshot(asset,minutes));}catch{json(res,503,{error:'Market flow currently unavailable'});}
+      return;
+    }
+    const asset=assets.get(url.pathname);
+    if(!asset){res.writeHead(404);res.end();return;}
+    try{
+      let data=await fs.readFile(path.join(__dirname,asset[0]));
+      if(asset[0]==='index.html')data=data.toString('utf8').replace('<body class=','<body data-flow-collector="true" class=');
+      res.writeHead(200,{'content-type':asset[1]+(asset[1].startsWith('text/')?'; charset=utf-8':''),'cache-control':'no-cache','x-content-type-options':'nosniff'});
+      res.end(req.method==='HEAD'?undefined:data);
+    }catch{res.writeHead(404);res.end();}
+  });
+}
+async function run(){
+  if(!globalThis.WebSocket)throw Error('Use Node.js 22+ with global WebSocket support.');
+  const adapters=[...require('./venues-a.cjs'),...require('./venues-b.cjs')];
+  const stateDir=path.resolve(process.env.ORB_STATE_DIR||'.orb-data');
+  await fs.mkdir(stateDir,{recursive:true,mode:0o700});
+  const collector=createCollector(adapters,{stateFile:path.join(stateDir,'minute-flow.json')});
+  await collector.begin();
+  const server=makeServer(collector);
+  server.listen(Number(process.env.PORT||8080),process.env.HOST||'127.0.0.1',()=>console.log('Market dashboard listening at '+JSON.stringify(server.address())));
+  let stopping=false;
+  async function stop(){
+    if(stopping)return;stopping=true;
+    server.close();try{await collector.stop();}catch(e){console.error(e.message);}
+  }
+  process.on('SIGINT',stop);process.on('SIGTERM',stop);
+}
+if(require.main===module)run().catch(e=>{console.error(e.message);process.exitCode=1;});
+module.exports={makeServer};

@@ -6,6 +6,15 @@ Independent visual recreation of the reference screenshot, focused on beauty and
 
 Run `python3 -m http.server 8080` in the repository and open http://localhost:8080, or open index.html directly in a modern browser. The default Binance Spot view requires a network connection. Select Demo under Display & telemetry settings to run the offline simulation.
 
+## Combined spot volume (ten venues)
+
+Run `node server.cjs` with Node.js 22+ and open http://127.0.0.1:8080. No API credentials, packages or exchange accounts are required. The server binds to localhost by default; for deployment, keep it running behind an HTTPS reverse proxy. `PORT`, `HOST`, and `ORB_STATE_DIR` are optional. Keep the state directory on a persistent volume. A plain static launch still supports Binance, but does not collect multi-venue history.
+
+- The **Combined** button uses the same flow meter. It displays the absolute quantity of the selected asset bought or sold by aggressors and the corresponding share of total executed quantity. Quote currencies may differ; quantities are summed directly in the base asset (BTC, ETH or SOL). Venue percentages are never averaged.
+- Coverage is one selected spot pair per exchange, not all products, digital-asset markets, or DEXs. Expand **sources included** to see venue, pair and whether that window is complete. Sources are displayed in [CoinGecko spot Trust Score order](https://www.coingecko.com/en/exchanges) as checked on 2026-12-03: Coinbase, OKX, Kraken, Binance, Gate, Bitget, Crypto.com, Bitstamp, KuCoin, Bitvavo. This isn't a claim about their current volume ranking.
+- Binance backfills from official minute candles. The other nine use public trade streams and need to accumulate a complete hour or day before inclusion. Gaps, recent restarts, blocked feeds, or unavailable pairs are not extrapolated. Completed minutes are checkpointed locally; spikes in relative source coverage can legitimately shift the total. The latest incomplete minute is excluded, with a short grace period for late prints.
+- The small order-book bar and the animated orb still use Binance only. Combined is for executed trades, not resting orders, futures, wallet transfers, or investment signals.
+
 ## Live Binance Spot
 
 Select BTC, ETH or SOL above the terminal. The browser opens a public market-data WebSocket for the selected USDT pair. No credentials are used. The two streams are aggregate trades and ten-level order-book snapshots. The panels show the last observed execution price, spread, recent trades, and observed taker notional and fill counts over up to 60 seconds. A 250 ms batch of aggressive buys sends a left pulse. Aggressive sells send a right pulse. Larger batches brighten the packets relative to recent volume. Switching symbols or reconnecting starts a fresh observation window. The status and UTC timestamp show feed health. The browser retries lost connections automatically.
@@ -18,7 +27,7 @@ Select BTC, ETH or SOL above the terminal. The browser opens a public market-dat
 - **Historical support zones** use 6 months, 1 year (default), or 2 years of closed Binance Spot daily candles. Zones group nearby confirmed swing lows with at least two touches, a week or more apart. Zones are ranked by evidence, not by probability; confirmed breaks are excluded. The dashed line marks the latest observed spot trade, or the last completed daily closing price when spot is unavailable. Missing history produces an unavailable state, not synthetic levels.
 - The dashboard stays read-only and requires no account, keys, or trading permissions. It works as a static page; the viewer’s browser must be able to reach the public market-data sources directly.
 
-Run the fixture tests with `node --test tests/*.test.js`.
+Run the fixture tests with `node --test tests/*.test.js tests/*.test.cjs`.
 
 ## V4 dashboard
 

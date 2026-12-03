@@ -12,12 +12,14 @@
   const assetButtons = Array.from(document.querySelectorAll('[data-asset]'));
   const dayButtons = Array.from(document.querySelectorAll('[data-days]'));
   const flowButtons=Array.from(document.querySelectorAll('[data-flow-minutes]'));
+  const sourceButtons=Array.from(document.querySelectorAll('[data-flow-source]'));
   const shareLabels = Array.from($('mv-share-labels').children);
   const shareSegments = Array.from($('mv-share-bar').children);
   const chart=$('mv-chart'), zones=$('mv-zones'), retry=$('mv-retry');
   let activeAsset='', lookback=365, sequence=0, controller, history=null, lastDraw=0, lastRef=null, lastLive=false;
   let dominancePending=false, dominance=null, lastDominanceAttempt=0;
   let flowMinutes=60, flowSerial=0, flowController, flowData=null, flowPending=false, flowAttempt=0;
+  let flowSource=document.body?.dataset.flowCollector==='true'?'combined':'binance';
   let lastBookPaint=0, lastProbe=0;
   const book=window.OrbFlow.bookSampler(), flowCache=new Map();
   const historyCache=new Map();
@@ -26,46 +28,71 @@
   function paintExecuted(data,state) {
     const mood=$('mv-book-state'), bar=$('mv-book-bar'), cap=$('mv-book-caption');
     const duration=flowMinutes===60?'Last 1h':'Last 24h';
+    const combined=flowSource==='combined', unit=combined?activeAsset:'USDT';
+    const providers=combined&&Array.isArray(data?.venues)?data.venues:[];
+    const included=providers.filter(v=>v.included).length;
+    const origin=combined?(providers.length?included+' / '+providers.length+' sources included':'Combined spot'): 'Binance Spot';
+    $('mv-coverage').hidden=!providers.length;
+    $('mv-coverage-label').textContent=origin;
+    $('mv-venues').replaceChildren(...providers.map(v=>{
+      const row=el('li'), info=v.included?'Included':v.minutes?v.minutes+' / '+flowMinutes+' min observed':v.state==='collecting'?'Collecting':'Unavailable';
+      row.dataset.included=String(v.included);
+      row.append(el('strong',v.label),el('span',v.pair+' · '+info));return row;
+    }));
     if(!data || data.bidShare===null){
-      mood.textContent=data?'No executed volume':state; mood.removeAttribute('data-state');
+      mood.textContent=data?(included||!combined?'No executed volume':'Waiting for full coverage'):state; mood.removeAttribute('data-state');
       for(const id of ['mv-bid-pct','mv-ask-pct','mv-bid-usdt','mv-ask-usdt'])$(id).textContent='—';
       $('mv-buy').style.width=$('mv-sell').style.width='0%';
       bar.setAttribute('aria-label','Executed trade flow unavailable');
-      cap.textContent=duration+' · Binance Spot · USDT traded';
+      cap.textContent=duration+' · '+origin+' · '+unit+' traded';
       return;
     }
     const p=pct(data.bidShare*100),q=pct(data.askShare*100),lead=window.OrbFlow.leader(data.bidShare);
     mood.textContent=state || (lead==='buy'?'Buy volume leads':lead==='sell'?'Sell volume leads':'Near balanced');
     mood.dataset.state=state?'even':lead;
     $('mv-bid-pct').textContent=p; $('mv-ask-pct').textContent=q;
-    $('mv-bid-usdt').textContent=axis(data.buy)+' USDT'; $('mv-ask-usdt').textContent=axis(data.sell)+' USDT';
+    const qty=n=>combined?new Intl.NumberFormat('en-US',{maximumFractionDigits:4}).format(n):axis(n);
+    $('mv-bid-usdt').textContent=qty(data.buy)+' '+unit; $('mv-ask-usdt').textContent=qty(data.sell)+' '+unit;
     $('mv-buy').style.width=(data.bidShare*100)+'%'; $('mv-sell').style.width=(data.askShare*100)+'%';
-    bar.setAttribute('aria-label',duration+', '+p+' aggressive buys, '+q+' aggressive sells by executed value');
-    cap.textContent=duration+' · Binance Spot · through '+utc.format(data.asOf)+' UTC · closed minutes';
+    bar.setAttribute('aria-label',duration+', '+p+' aggressive buys, '+q+' aggressive sells by executed '+(combined?'quantity':'value'));
+    cap.textContent=duration+' · '+origin+' · through '+utc.format(data.asOf)+' UTC'+(combined?' · '+qty(data.buy+data.sell)+' '+unit+' total':' · closed minutes');
+  }
+
+  async function loadCombined(asset,minutes,signal){
+    const res=await fetch('./api/market-flow?asset='+asset+'&minutes='+minutes,{signal,credentials:'same-origin',cache:'no-store'});
+    if(res.status===404||location.protocol==='file:')throw Object.assign(Error('Collector not hosted'),{unhosted:true});
+    if(!res.ok)throw Error('Collector unavailable');
+    const d=await res.json(), now=Date.now();
+    if(d?.asset!==asset||d?.minutes!==minutes||d?.units!=='base'||!Number.isFinite(d.asOf)||d.asOf>now||
+       now-d.asOf>150000||!Array.isArray(d.venues)||d.venues.length!==10||
+       ![d.buy,d.sell].every(n=>Number.isFinite(n)&&n>=0))throw Error('Invalid combined snapshot');
+    const total=d.buy+d.sell;
+    if(!Number.isFinite(total))throw Error('Invalid combined totals');
+    return {...d,bidShare:total?d.buy/total:null,askShare:total?d.sell/total:null};
   }
 
   function resetFlow(){
     flowSerial++;flowController?.abort();flowPending=false;flowAttempt=0;
-    const cached=flowCache.get(activeAsset+':'+flowMinutes);
+    const cached=flowCache.get(flowSource+':'+activeAsset+':'+flowMinutes);
     flowData=cached && Date.now()-cached.asOf<=120000?cached:null;
     paintExecuted(flowData,flowData?'':'Loading executed trades…');
     void refreshFlow();
   }
 
   async function refreshFlow(){
-    const now=Date.now(), target=Math.floor((now-4000)/window.OrbFlow.MINUTE)*window.OrbFlow.MINUTE;
+    const now=Date.now(), target=Math.floor((now-(flowSource==='combined'?10000:4000))/window.OrbFlow.MINUTE)*window.OrbFlow.MINUTE;
     if(!activeAsset||flowPending||flowData?.asOf===target||now-flowAttempt<10000)return;
-    const key=activeAsset+':'+flowMinutes, serial=++flowSerial;
+    const mode=flowSource, key=mode+':'+activeAsset+':'+flowMinutes, serial=++flowSerial;
     flowAttempt=now;flowPending=true;flowController=new AbortController();
     try{
-      const data=await window.OrbFlow.load(activeAsset,flowMinutes,{signal:flowController.signal,now:target});
+      const data=await (mode==='combined'?loadCombined(activeAsset,flowMinutes,flowController.signal):window.OrbFlow.load(activeAsset,flowMinutes,{signal:flowController.signal,now:target}));
       if(serial!==flowSerial)return;
       flowData=data;flowCache.set(key,data);paintExecuted(data,'');
     }catch(error){
       if(serial!==flowSerial)return;
       flowAttempt=Date.now()+50000;
       if(flowData && Date.now()-flowData.asOf>180000)flowData=null;
-      paintExecuted(flowData,flowData?'Last available reading':'Trade history unavailable');
+      paintExecuted(flowData,flowData?'Last available reading':mode==='combined'?(error.unhosted||location.protocol==='file:'?'Combined needs the market-data server':'Combined feed unavailable'):'Trade history unavailable');
     }finally{
       if(serial===flowSerial)flowPending=false;
     }
@@ -219,6 +246,11 @@
     sampleBook(now);showHistory();void loadDominance();void refreshFlow();
   }
   assetButtons.forEach(b=>b.addEventListener('click',()=>queueMicrotask(tick)));
+  const syncSources=()=>sourceButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.flowSource===flowSource)));
+  sourceButtons.forEach(b=>b.addEventListener('click',()=>{
+    flowSource=b.dataset.flowSource;syncSources();resetFlow();
+  }));
+  syncSources();
   flowButtons.forEach(b=>b.addEventListener('click',()=>{
     flowMinutes=Number(b.dataset.flowMinutes);flowButtons.forEach(p=>p.setAttribute('aria-pressed',String(p===b)));resetFlow();
   }));
