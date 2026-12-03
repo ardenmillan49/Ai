@@ -11,48 +11,87 @@
   const sourceTime = stamp => day.format(stamp)+' · '+utc.format(stamp)+' UTC';
   const assetButtons = Array.from(document.querySelectorAll('[data-asset]'));
   const dayButtons = Array.from(document.querySelectorAll('[data-days]'));
+  const flowButtons=Array.from(document.querySelectorAll('[data-flow-minutes]'));
   const shareLabels = Array.from($('mv-share-labels').children);
   const shareSegments = Array.from($('mv-share-bar').children);
   const chart=$('mv-chart'), zones=$('mv-zones'), retry=$('mv-retry');
   let activeAsset='', lookback=365, sequence=0, controller, history=null, lastDraw=0, lastRef=null, lastLive=false;
-  let lastBook=null, lastFlow='', dominancePending=false, dominance=null, lastDominanceAttempt=0;
+  let dominancePending=false, dominance=null, lastDominanceAttempt=0;
+  let flowMinutes=60, flowSerial=0, flowController, flowData=null, flowPending=false, flowAttempt=0;
+  let lastBookPaint=0, lastProbe=0;
+  const book=window.OrbFlow.bookSampler(), flowCache=new Map();
   const historyCache=new Map();
   const linkedAsset=()=> assetButtons.find(b=>b.getAttribute('aria-pressed')==='true')?.dataset.asset || 'BTC';
 
-  function updateBook() {
-    const d=window.spotFeed?.getBookPressure?.();
-    const mood=$('mv-book-state'), bar=$('mv-book-bar');
-    if (!d || d.asset!==activeAsset) {
-      if(lastBook===null) return;
-      lastBook=null; mood.textContent='Waiting for fresh book'; mood.removeAttribute('data-state');
-      for(const id of ['mv-bid-pct','mv-ask-pct','mv-bid-usdt','mv-ask-usdt']) $(id).textContent='—';
+  function paintExecuted(data,state) {
+    const mood=$('mv-book-state'), bar=$('mv-book-bar'), cap=$('mv-book-caption');
+    const duration=flowMinutes===60?'Last 1h':'Last 24h';
+    if(!data || data.bidShare===null){
+      mood.textContent=data?'No executed volume':state; mood.removeAttribute('data-state');
+      for(const id of ['mv-bid-pct','mv-ask-pct','mv-bid-usdt','mv-ask-usdt'])$(id).textContent='—';
       $('mv-buy').style.width=$('mv-sell').style.width='0%';
-      bar.setAttribute('aria-label','Order book data unavailable');
-      $('mv-book-caption').textContent='Resting order value, not completed trades. Limited to visible price levels.';
+      bar.setAttribute('aria-label','Executed trade flow unavailable');
+      cap.textContent=duration+' · Binance Spot · USDT traded';
       return;
     }
-    const p=d.bidShare*100, q=d.askShare*100;
-    const k=[p.toFixed(1),q.toFixed(1),Math.round(d.bidNotional),Math.round(d.askNotional),d.depth,Math.floor(d.asOf/60000)].join(':');
-    if(lastBook===k)return;
-    const leader=p>51?'buy':q>51?'sell':'even';
-    const label=leader==='buy'?'Buy orders lead':leader==='sell'?'Sell orders lead':'Near balanced';
-    if(mood.textContent!==label)mood.textContent=label;
-    mood.dataset.state=leader; lastBook=k;
-    $('mv-bid-pct').textContent=pct(p); $('mv-ask-pct').textContent=pct(q);
-    $('mv-bid-usdt').textContent=axis(d.bidNotional)+' USDT'; $('mv-ask-usdt').textContent=axis(d.askNotional)+' USDT';
-    $('mv-buy').style.width=p+'%'; $('mv-sell').style.width=q+'%';
-    bar.setAttribute('aria-label',pct(p)+' buy orders, '+pct(q)+' sell orders, top '+d.depth+' price levels each side');
-    $('mv-book-caption').textContent='Resting order value, not completed trades · '+d.depth+' price levels each side · '+utc.format(d.asOf)+' UTC';
+    const p=pct(data.bidShare*100),q=pct(data.askShare*100),lead=window.OrbFlow.leader(data.bidShare);
+    mood.textContent=state || (lead==='buy'?'Buy volume leads':lead==='sell'?'Sell volume leads':'Near balanced');
+    mood.dataset.state=state?'even':lead;
+    $('mv-bid-pct').textContent=p; $('mv-ask-pct').textContent=q;
+    $('mv-bid-usdt').textContent=axis(data.buy)+' USDT'; $('mv-ask-usdt').textContent=axis(data.sell)+' USDT';
+    $('mv-buy').style.width=(data.bidShare*100)+'%'; $('mv-sell').style.width=(data.askShare*100)+'%';
+    bar.setAttribute('aria-label',duration+', '+p+' aggressive buys, '+q+' aggressive sells by executed value');
+    cap.textContent=duration+' · Binance Spot · through '+utc.format(data.asOf)+' UTC · closed minutes';
   }
 
-  function updateTradeFlow() {
-    const d=window.spotFeed?.getTradeFlow?.(), ready=d?.asset===activeAsset;
-    const label=ready?pct(d.buyShare*100)+' buy · '+pct(d.sellShare*100)+' sell':'Waiting for trades';
-    if(lastFlow===label)return;
-    lastFlow=label; $('mv-flow-text').textContent=label;
-    $('mv-flow-bar').setAttribute('aria-label',ready?'Executed trades by value: '+label:'Executed trade data unavailable');
-    $('mv-flow-buy').style.width=ready?d.buyShare*100+'%':'0%';
-    $('mv-flow-sell').style.width=ready?d.sellShare*100+'%':'0%';
+  function resetFlow(){
+    flowSerial++;flowController?.abort();flowPending=false;flowAttempt=0;
+    const cached=flowCache.get(activeAsset+':'+flowMinutes);
+    flowData=cached && Date.now()-cached.asOf<=120000?cached:null;
+    paintExecuted(flowData,flowData?'':'Loading executed trades…');
+    void refreshFlow();
+  }
+
+  async function refreshFlow(){
+    const now=Date.now(), target=Math.floor((now-4000)/window.OrbFlow.MINUTE)*window.OrbFlow.MINUTE;
+    if(!activeAsset||flowPending||flowData?.asOf===target||now-flowAttempt<10000)return;
+    const key=activeAsset+':'+flowMinutes, serial=++flowSerial;
+    flowAttempt=now;flowPending=true;flowController=new AbortController();
+    try{
+      const data=await window.OrbFlow.load(activeAsset,flowMinutes,{signal:flowController.signal,now:target});
+      if(serial!==flowSerial)return;
+      flowData=data;flowCache.set(key,data);paintExecuted(data,'');
+    }catch(error){
+      if(serial!==flowSerial)return;
+      flowAttempt=Date.now()+50000;
+      if(flowData && Date.now()-flowData.asOf>180000)flowData=null;
+      paintExecuted(flowData,flowData?'Last available reading':'Trade history unavailable');
+    }finally{
+      if(serial===flowSerial)flowPending=false;
+    }
+  }
+
+  function paintBook(d,label){
+    const ready=d?.ready;
+    const p=ready?pct(d.bidShare*100):'',q=ready?pct(d.askShare*100):'';
+    $('mv-flow-text').textContent=ready?p+' bids · '+q+' asks':label;
+    $('mv-flow-buy').style.width=ready?(d.bidShare*100)+'%':'0%';
+    $('mv-flow-sell').style.width=ready?(d.askShare*100)+'%':'0%';
+    $('mv-flow-bar').setAttribute('aria-label',ready?'60-second average resting order value: '+p+' bids, '+q+' asks':'Resting order-book average unavailable');
+  }
+
+  function sampleBook(now){
+    if(now-lastProbe<1000)return;
+    lastProbe=now;
+    const source=window.spotFeed?.getBookPressure?.(), valid=source?.asset===activeAsset;
+    book.add(valid?source:null,now);
+    if(!valid){paintBook(null,'Waiting for fresh book');lastBookPaint=0;return;}
+    const reading=book.read(now);
+    if(!reading.ready){
+      const seconds=Math.min(reading.covered,59);
+      paintBook(null,'Collecting '+seconds+' / 60s');return;
+    }
+    if(now-lastBookPaint>=10000){paintBook(reading);lastBookPaint=now;}
   }
 
   function paintDominance() {
@@ -169,14 +208,20 @@
 
   function tick() {
     if(!window.spotFeed?.active){
-      if(activeAsset){activeAsset='';sequence++;controller?.abort();history=null;lastRef=null;updateBook();}
+      if(activeAsset){activeAsset='';sequence++;controller?.abort();history=null;lastRef=null;book.reset();flowSerial++;flowController?.abort();}
       return;
     }
-    const asset=linkedAsset();
-    if(asset!==activeAsset){activeAsset=asset;paintDominance();void loadHistory();}
-    updateBook();updateTradeFlow();showHistory();void loadDominance();
+    const asset=linkedAsset(), now=Date.now();
+    if(asset!==activeAsset){
+      activeAsset=asset;book.reset();lastProbe=lastBookPaint=0;paintBook(null,'Collecting order book…');
+      paintDominance();resetFlow();void loadHistory();
+    }
+    sampleBook(now);showHistory();void loadDominance();void refreshFlow();
   }
   assetButtons.forEach(b=>b.addEventListener('click',()=>queueMicrotask(tick)));
+  flowButtons.forEach(b=>b.addEventListener('click',()=>{
+    flowMinutes=Number(b.dataset.flowMinutes);flowButtons.forEach(p=>p.setAttribute('aria-pressed',String(p===b)));resetFlow();
+  }));
   dayButtons.forEach(b=>b.addEventListener('click',()=>{
     lookback=Number(b.dataset.days);dayButtons.forEach(p=>p.setAttribute('aria-pressed',String(p===b)));void loadHistory();
   }));
