@@ -1,16 +1,19 @@
 // Public Binance Spot market data. One combined subscription per selected pair.
 (() => {
   const assets=['BTC','ETH','SOL'];
+  const BOOK_FRESH_MS=5000,TRADE_FRESH_MS=15000;
   const marketLabel=[['LAST · USDT','BEST BID','BID SIZE','BUY · USDT / 60S','BUY FILLS / 60S','BUY SHARE','BID QTY · 10 LEVELS'],
     ['LAST · USDT','BEST ASK','ASK SIZE','SELL · USDT / 60S','SELL FILLS / 60S','SELL SHARE','ASK QTY · 10 LEVELS']];
   const fmt=(n,d=2)=>Number.isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:d}):'—';
   const utc=n=>n?new Date(n).toISOString().slice(11,19):'—';
   let active=false,asset='',ws=null,retry=null,attempt=0,health=null,lastSeen=0,lastStamp=0,sessionStart=0;
   let lastId=-1,bookId=-1,price=null,book=null,log=[],seconds=new Map(),status='';
+  let bookPressure=null,bookReceivedAt=null,lastTrade=null,tradeReceivedAt=null;
   let pending=[0,0],sequence=[0,0],packets=[[],[]],activity=0,signal=0,tradeSeen=false;
 
   function clearSession(){
     lastId=bookId=-1;price=null;book=null;seconds.clear();log=[];lastSeen=0;
+    bookPressure=bookReceivedAt=lastTrade=tradeReceivedAt=null;
     pending=[0,0];sequence=[0,0];packets=[[],[]];activity=signal=0;tradeSeen=false;
     sessionStart=performance.now();
     rails.flat().forEach(tile=>{tile.history=[];});
@@ -19,6 +22,25 @@
     clearTimeout(retry);clearTimeout(health);
     if(ws){const old=ws;ws=null;old.onclose=old.onerror=old.onmessage=old.onopen=null;old.close();}
     pending=[0,0];packets=[[],[]];
+  }
+  function getBookPressure(){
+    return active&&ws&&status==='LIVE'&&bookPressure&&
+      performance.now()-bookReceivedAt<=BOOK_FRESH_MS?bookPressure:null;
+  }
+  function getLastTrade(){
+    return active&&ws&&status==='LIVE'&&lastTrade&&
+      performance.now()-tradeReceivedAt<=TRADE_FRESH_MS?lastTrade:null;
+  }
+  function measureBook(bids,asks,asOf){
+    // Compare the same number of nearest visible levels on each side, not fills or all resting orders.
+    const depth=Math.min(10,bids.length,asks.length);
+    if(!depth)return null;
+    const ordered=(rows,direction)=>rows.slice(1,depth).every((row,i)=>direction*(row[0]-rows[i][0])>0);
+    if(!ordered(bids,-1)||!ordered(asks,1))return null;
+    const notional=rows=>rows.slice(0,depth).reduce((sum,[p,q])=>sum+p*q,0);
+    const bidNotional=notional(bids),askNotional=notional(asks),total=bidNotional+askNotional;
+    if(!Number.isFinite(total)||!(bidNotional>0&&askNotional>0))return null;
+    return Object.freeze({asset,bidShare:bidNotional/total,askShare:askNotional/total,bidNotional,askNotional,depth,asOf});
   }
   function mark(value){
     status=value;$('feedStatus').textContent=value;
@@ -44,7 +66,7 @@
       if(ws!==connection)return;
       let msg;try{msg=JSON.parse(event.data);}catch{return;}
       if(!msg||!msg.data)return;
-      const d=msg.data,now=performance.now();
+      const d=msg.data,now=performance.now(),receivedAt=Date.now();
       if(msg.stream===sym+'@aggTrade'){
         if(d.s!==asset+'USDT'||d.e!=='aggTrade'||!Number.isSafeInteger(d.a)||d.a<=lastId||
            typeof d.m!=='boolean'||!Number.isFinite(d.T)||d.T<0||d.T>8.64e15||
@@ -52,6 +74,7 @@
         const p=Number(d.p),q=Number(d.q),amount=p*q;
         if(!(p>0&&q>0&&Number.isFinite(amount)))return;
         lastId=d.a;price=p;tradeSeen=true;
+        lastTrade=Object.freeze({asset,price:p,asOf:d.T});tradeReceivedAt=now;
         const side=d.m?1:0,key=Math.floor(now/1000);
         let bin=seconds.get(key);
         if(!bin){bin={buy:0,sell:0,buyFills:0,sellFills:0,price:p};seconds.set(key,bin);}
@@ -64,9 +87,10 @@
         const bids=levels(d.bids),asks=levels(d.asks);
         if(!bids.length||!asks.length||bids[0][0]>asks[0][0])return;
         book={bids,asks};bookId=d.lastUpdateId;
+        bookPressure=measureBook(bids,asks,receivedAt);bookReceivedAt=now;
       }else return;
       if(status!=='LIVE'){attempt=0;mark('LIVE');}
-      lastSeen=now;lastStamp=Date.now();armWatchdog();
+      lastSeen=now;lastStamp=receivedAt;armWatchdog();
     };
   }
   function setMarket(name){
@@ -149,8 +173,13 @@
     }));
     state.activity=live?activity:0;state.signal=live?signal:0;
   }
+  function getTradeFlow(){
+    if(!getLastTrade())return null;
+    const {buy,sell,total}=windowData();
+    return total?{asset,buyShare:buy/total,sellShare:sell/total}:null;
+  }
   window.spotFeed={get active(){return active;},get activity(){return status==='LIVE'?activity:0;},get signal(){return status==='LIVE'?signal:0;},
-    packet:(side,lane)=>status==='LIVE'?packets[side][lane]:null,render,stop};
+    packet:(side,lane)=>status==='LIVE'?packets[side][lane]:null,render,stop,getBookPressure,getLastTrade,getTradeFlow};
   document.querySelectorAll('[data-asset]').forEach(b=>b.onclick=()=>setMarket(b.dataset.asset));
   setMarket('BTC');
 })();

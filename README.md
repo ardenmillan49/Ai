@@ -10,6 +10,15 @@ Run `python3 -m http.server 8080` in the repository and open http://localhost:80
 
 Select BTC, ETH or SOL above the terminal. The browser opens a public market-data WebSocket for the selected USDT pair. No credentials are used. The two streams are aggregate trades and ten-level order-book snapshots. The panels show the last observed execution price, spread, recent trades, and observed taker notional and fill counts over up to 60 seconds. A 250 ms batch of aggressive buys sends a left pulse. Aggressive sells send a right pulse. Larger batches brighten the packets relative to recent volume. Switching symbols or reconnecting starts a fresh observation window. The status and UTC timestamp show feed health. The browser retries lost connections automatically.
 
+## Market visual overlays
+
+- **Market share** compares BTC, ETH and SOL with the rest of the global crypto market by market capitalization. Ratios and timestamps come from the public CoinGecko global endpoint. The dashboard refreshes at most once per five minutes. It labels an older snapshot, or leaves the values blank if data is unavailable. The bar is unrelated to trading volume.
+- **Order-book balance** compares the USDT value of resting bids and asks over the same number of nearest visible levels (up to ten on each side). A separate miniature bar shows completed aggressive buys versus sells in the currently observed window (up to 60 seconds). A stale book is blank, not 50/50. Orb pulses still follow executed trades, not resting orders.
+- **Historical support zones** use 6 months, 1 year (default), or 2 years of closed Binance Spot daily candles. Zones group nearby confirmed swing lows with at least two touches, a week or more apart. Zones are ranked by evidence, not by probability; confirmed breaks are excluded. The dashed line marks the latest observed spot trade, or the last completed daily closing price when spot is unavailable. Missing history produces an unavailable state, not synthetic levels.
+- The dashboard stays read-only and requires no account, keys, or trading permissions. It works as a static page; the viewer’s browser must be able to reach the public market-data sources directly.
+
+Run the fixture tests with `node --test tests/*.test.js`.
+
 ## V4 dashboard
 
 - 120–2,400 requested procedural trajectories, perspective projection, three depth layers, counter-flow, organic deformation and soft color fields.
