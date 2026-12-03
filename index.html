@@ -40,6 +40,15 @@
 <p class="mv-caption">Balance changes, not confirmed purchases. Transfers, addresses crossing size thresholds, and exchange or custody wallets can affect the figures.</p>
 <div class="mv-evidence-links"><a href="https://bitcoin-data.com/bguser/free-features.html" target="_blank" rel="noopener noreferrer">Data: BGeometrics</a><a href="https://www.coinglass.com/pro/onchain/bitcoin-7d-accumulation-score-by-address-balance" target="_blank" rel="noopener noreferrer">Compare 7-day cohort scores ↗</a></div>
 </section>
+<section id="large-evidence" class="mv mv-evidence spot-only" aria-labelledby="large-evidence-heading" hidden>
+<div class="mv-header"><div><p class="mv-kicker" id="large-evidence-asset"></p><h2 id="large-evidence-heading">Accumulation clues <span class="mv-muted">· 7 days</span></h2></div><span class="mv-chip" id="large-evidence-status" role="status">Loading on-chain snapshot…</span></div>
+<div id="large-evidence-bands" hidden><div class="mv-evidence-grid">
+<div><span>Current snapshot total</span><strong id="large-evidence-total">—</strong></div>
+<div><span>Balance change · 7 days</span><strong id="large-evidence-change">—</strong></div>
+</div><p class="mv-caption" id="large-evidence-dates"></p></div>
+<p class="mv-caption"><b id="large-evidence-sample"></b>. Balance changes are not confirmed purchases; the sample can include exchanges or custody. Not a whole-network measure.</p>
+<div class="mv-evidence-links"><a id="large-evidence-source" target="_blank" rel="noopener noreferrer"></a><a id="large-evidence-seed" href="https://www.coinlore.com/coin/solana/richlist" target="_blank" rel="noopener noreferrer" hidden>SOL sample reference</a></div>
+</section>
 <div id="sheet"><article id="terminal">
 <header class="spot-only"><div><h1><i class="mark"></i> QuantBot</h1><small id="pairName">BTC/USDT</small></div><div class="headstats"><div><strong id="livePrice">—</strong><small>LAST · USDT</small></div><div><strong id="liveSpread">—</strong><small>SPREAD · USDT</small></div><div><strong id="feedTime">—</strong><small>LAST RECEIVED · UTC</small></div><span class="tag" role="status" id="feedStatus">CONNECTING</span></div></header>
 <header class="sim-only"><div><h1><i class="mark"></i> QuantBot</h1><small>BTC UP/DOWN 5M · POLYMARKET SIM</small></div><div class="headstats"><div><strong id="headerFlow">—</strong><small>FLOW / SEC</small></div><div><strong id="headerP">—</strong><small>UP PROB.</small></div><div><strong id="clock">—</strong><small>UTC</small></div><div><strong>46¢</strong><small>BOOK / UP</small></div><span class="tag" id="mode">DEMO · SIMULATED</span></div></header>
@@ -238,6 +247,6 @@ if(!paused){flowClock+=dt*speed;t+=dt*speed*(window.spotFeed?.active ? .22+1.55*
 if(now-lastUI>350){ui();lastUI=now;}if(dirty){draw(dt);dirty=false;}}
 window.addEventListener('reference-ready',()=>{dirty=true;});
 requestAnimationFrame(animate);
-</script><script src="spot.js?v=2"></script><script src="market-support.js?v=1"></script><script src="market-flow.js?v=2"></script><script src="venues-a.js?v=1"></script><script src="venues-b.js?v=1"></script><script src="market-stream.js?v=1"></script><script src="browser-flow.js?v=1"></script><script src="market-visuals.js?v=4"></script><script src="btc-evidence.js?v=1"></script>
+</script><script src="spot.js?v=2"></script><script src="market-support.js?v=1"></script><script src="market-flow.js?v=2"></script><script src="venues-a.js?v=1"></script><script src="venues-b.js?v=1"></script><script src="market-stream.js?v=1"></script><script src="browser-flow.js?v=1"></script><script src="market-visuals.js?v=4"></script><script src="btc-evidence.js?v=1"></script><script src="large-evidence.js?v=1"></script>
 </body>
 </html>
