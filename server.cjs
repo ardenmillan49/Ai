@@ -3,10 +3,12 @@ const http=require('node:http');
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const {createCollector}=require('./multi-flow.cjs');
+const {createBalanceReader}=require('./btc-balances.cjs');
 const assets=new Map([
  ['/', ['index.html','text/html']],['/index.html',['index.html','text/html']],
  ['/classic.html',['classic.html','text/html']],['/v3.html',['v3.html','text/html']],['/gpu.html',['gpu.html','text/html']],
  ['/orb.js',['orb.js','text/javascript']],['/orb-motion.webp',['orb-motion.webp','image/webp']],
+ ['/btc-evidence.js',['btc-evidence.js','text/javascript']],
  ['/spot.js',['spot.js','text/javascript']],['/terminal.js',['terminal.js','text/javascript']],
  ['/market-flow.js',['market-flow.js','text/javascript']],['/market-visuals.js',['market-visuals.js','text/javascript']],
  ['/venues-a.js',['venues-a.js','text/javascript']],['/venues-b.js',['venues-b.js','text/javascript']],
@@ -18,7 +20,7 @@ function json(res,status,body){
   res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});
   res.end(JSON.stringify(body));
 }
-function makeServer(collector){
+function makeServer(collector,{readBalances=createBalanceReader()}={}){
   return http.createServer(async(req,res)=>{
     if(!['GET','HEAD'].includes(req.method)){res.writeHead(405,{'allow':'GET, HEAD'});res.end();return;}
     let url;try{url=new URL(req.url,'http://localhost');}catch{json(res,400,{error:'Invalid URL'});return;}
@@ -26,6 +28,16 @@ function makeServer(collector){
       const asset=url.searchParams.get('asset'),minutes=Number(url.searchParams.get('minutes'));
       if(!['BTC','ETH','SOL'].includes(asset)||![60,1440].includes(minutes)){json(res,400,{error:'Invalid asset or window'});return;}
       try{json(res,200,await collector.snapshot(asset,minutes));}catch{json(res,503,{error:'Market flow currently unavailable'});}
+      return;
+    }
+    if(url.pathname==='/api/btc-balance-evidence'){
+      let result=null;
+      try{result=await readBalances();}catch{}
+      if(req.method==='HEAD'){
+        res.writeHead(result?200:503,{'cache-control':'no-store','content-type':'application/json; charset=utf-8'});
+        res.end();
+      }else if(result){json(res,200,result);}
+      else{json(res,503,{error:'On-chain balances currently unavailable'});}
       return;
     }
     const asset=assets.get(url.pathname);
