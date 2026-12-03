@@ -1,3 +1,4 @@
+(function(g,factory){const a=factory();if(typeof module==='object'&&module.exports)module.exports=a;if(g)g.OrbVenuesA=a;})(typeof window==='object'?window:null,function(){
 'use strict';
 
 // Public, read-only exchange adapters. parse() normalizes taker direction,
@@ -100,4 +101,5 @@ const bitvavo={
   },
 };
 
-module.exports=[coinbase,kraken,okx,bitvavo];
+return [coinbase,kraken,okx,bitvavo];
+});

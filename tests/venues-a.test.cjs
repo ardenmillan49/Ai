@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const venues=require('../venues-a.cjs');
+const venues=require('../venues-a.js');
 const verify=(venueList, assert)=>{
   const [coinbase,kraken,okx,bitvavo]=venueList;
   const iso='2026-03-03T11:02:03.123456Z',time=1772535723123;

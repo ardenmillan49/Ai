@@ -56,6 +56,15 @@ test('dashboard integrates dominance, pressure, flow, history, asset changes and
   assert.equal(nodes['mv-venues'].children.length,10);
   sourceModes[0].events.click();
   await new Promise(resolve=>setImmediate(resolve));
+  window.OrbBrowserFlow={stop(){},snapshot:async(asset,minutes)=>({asset,minutes,collector:'browser',units:'base',asOf:Math.floor(Date.now()/60000)*60000,buy:7,sell:3,
+    venues:Array.from({length:10},(_,i)=>({label:'Venue '+i, included:i<1, pair:asset+'/USD',minutes:i<1?minutes:0,state:'collecting'}))})};
+  flowPeriods[0].events.click();
+  sourceModes[1].events.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(nodes['mv-bid-usdt'].textContent,'7 BTC');
+  assert.match(nodes['mv-book-caption'].textContent,/browser feed/);
+  sourceModes[0].events.click();
+  await new Promise(resolve=>setImmediate(resolve));
   assert.equal(nodes['mv-share-labels'].children[3].children[0].textContent,'23.0%');
   assert.match(nodes['mv-chart'].getAttribute('aria-label'),/^BTC .* 1 historical support zones/);
   asset='ETH';assets[0].setAttribute('aria-pressed',false);assets[1].setAttribute('aria-pressed',true);callback();

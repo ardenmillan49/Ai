@@ -7,7 +7,7 @@ const path=require('node:path');
 const {Tape,ORDER,cut,createCollector}=require('../multi-flow.cjs');
 const {makeServer}=require('../server.cjs');
 const F=require('../market-flow.js');
-const adapters=[...require('../venues-a.cjs'),...require('../venues-b.cjs')];
+const adapters=[...require('../venues-a.js'),...require('../venues-b.js')];
 const start=1700000040000, minute=60000;
 const trade=(i,t,qty,buy)=>({id:String(i),time:t,qty,buy});
 test('deduplicates trade IDs, excludes first partial minute and rejects a disconnected minute',()=>{

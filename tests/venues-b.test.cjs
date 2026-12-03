@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const venues=require('../venues-b.cjs');
+const venues=require('../venues-b.js');
 const byId=Object.fromEntries(venues.map(v=>[v.id,v]));
 const time=1729843222921;
 test('Bitget accepts only explicit spot updates and retains full string trade IDs',()=>{

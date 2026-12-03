@@ -1,3 +1,4 @@
+(function(g,factory){const a=factory();if(typeof module==='object'&&module.exports)module.exports=a;if(g)g.OrbVenuesB=a;})(typeof window==='object'?window:null,function(){
 'use strict';
 // Public spot prints only. Quantities are always base-asset units, time is epoch ms.
 // Gate: https://www.gate.com/docs/developers/apiv4/ws/#public-trades-channel
@@ -130,4 +131,5 @@ const venues=[
     }
   }
 ];
-module.exports=venues;
+return venues;
+});

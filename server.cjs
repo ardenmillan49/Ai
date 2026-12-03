@@ -9,6 +9,8 @@ const assets=new Map([
  ['/orb.js',['orb.js','text/javascript']],['/orb-motion.webp',['orb-motion.webp','image/webp']],
  ['/spot.js',['spot.js','text/javascript']],['/terminal.js',['terminal.js','text/javascript']],
  ['/market-flow.js',['market-flow.js','text/javascript']],['/market-visuals.js',['market-visuals.js','text/javascript']],
+ ['/venues-a.js',['venues-a.js','text/javascript']],['/venues-b.js',['venues-b.js','text/javascript']],
+ ['/market-stream.js',['market-stream.js','text/javascript']],['/browser-flow.js',['browser-flow.js','text/javascript']],
  ['/market-support.js',['market-support.js','text/javascript']],['/terminal.css',['terminal.css','text/css']],
  ['/market-visuals.css',['market-visuals.css','text/css']]
 ]);
@@ -38,7 +40,7 @@ function makeServer(collector){
 }
 async function run(){
   if(!globalThis.WebSocket)throw Error('Use Node.js 22+ with global WebSocket support.');
-  const adapters=[...require('./venues-a.cjs'),...require('./venues-b.cjs')];
+  const adapters=[...require('./venues-a.js'),...require('./venues-b.js')];
   const stateDir=path.resolve(process.env.ORB_STATE_DIR||'.orb-data');
   await fs.mkdir(stateDir,{recursive:true,mode:0o700});
   const collector=createCollector(adapters,{stateFile:path.join(stateDir,'minute-flow.json')});

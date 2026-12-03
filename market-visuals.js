@@ -44,7 +44,7 @@
       for(const id of ['mv-bid-pct','mv-ask-pct','mv-bid-usdt','mv-ask-usdt'])$(id).textContent='—';
       $('mv-buy').style.width=$('mv-sell').style.width='0%';
       bar.setAttribute('aria-label','Executed trade flow unavailable');
-      cap.textContent=duration+' · '+origin+' · '+unit+' traded';
+      cap.textContent=duration+' · '+origin+' · '+unit+' traded'+(data?.collector==='browser'?' · browser feed':'');
       return;
     }
     const p=pct(data.bidShare*100),q=pct(data.askShare*100),lead=window.OrbFlow.leader(data.bidShare);
@@ -55,14 +55,23 @@
     $('mv-bid-usdt').textContent=qty(data.buy)+' '+unit; $('mv-ask-usdt').textContent=qty(data.sell)+' '+unit;
     $('mv-buy').style.width=(data.bidShare*100)+'%'; $('mv-sell').style.width=(data.askShare*100)+'%';
     bar.setAttribute('aria-label',duration+', '+p+' aggressive buys, '+q+' aggressive sells by executed '+(combined?'quantity':'value'));
-    cap.textContent=duration+' · '+origin+' · through '+utc.format(data.asOf)+' UTC'+(combined?' · '+qty(data.buy+data.sell)+' '+unit+' total':' · closed minutes');
+    cap.textContent=duration+' · '+origin+' · through '+utc.format(data.asOf)+' UTC'+(combined?' · '+qty(data.buy+data.sell)+' '+unit+' total':' · closed minutes')+(data.collector==='browser'?' · browser feed':'');
   }
 
   async function loadCombined(asset,minutes,signal){
-    const res=await fetch('./api/market-flow?asset='+asset+'&minutes='+minutes,{signal,credentials:'same-origin',cache:'no-store'});
-    if(res.status===404||location.protocol==='file:')throw Object.assign(Error('Collector not hosted'),{unhosted:true});
-    if(!res.ok)throw Error('Collector unavailable');
-    const d=await res.json(), now=Date.now();
+    let d;
+    // Hosted collectors keep running when the tab is closed. Static pages use the same
+    // public feeds and coverage rules directly, without calling a missing endpoint.
+    const hosted=document.body?.dataset.flowCollector==='true'||!window.OrbBrowserFlow;
+    if(hosted){
+      try{
+        const res=await fetch('./api/market-flow?asset='+asset+'&minutes='+minutes,{signal,credentials:'same-origin',cache:'no-store'});
+        if(!res.ok)throw Error('Collector unavailable');
+        d=await res.json();
+      }catch(e){if(signal.aborted||!window.OrbBrowserFlow)throw e;}
+    }
+    if(!d&&window.OrbBrowserFlow)d=await window.OrbBrowserFlow.snapshot(asset,minutes,{signal});
+    const now=Date.now();
     if(d?.asset!==asset||d?.minutes!==minutes||d?.units!=='base'||!Number.isFinite(d.asOf)||d.asOf>now||
        now-d.asOf>150000||!Array.isArray(d.venues)||d.venues.length!==10||
        ![d.buy,d.sell].every(n=>Number.isFinite(n)&&n>=0))throw Error('Invalid combined snapshot');
@@ -92,7 +101,7 @@
       if(serial!==flowSerial)return;
       flowAttempt=Date.now()+50000;
       if(flowData && Date.now()-flowData.asOf>180000)flowData=null;
-      paintExecuted(flowData,flowData?'Last available reading':mode==='combined'?(error.unhosted||location.protocol==='file:'?'Combined needs the market-data server':'Combined feed unavailable'):'Trade history unavailable');
+      paintExecuted(flowData,flowData?'Last available reading':mode==='combined'?'Combined feed unavailable':'Trade history unavailable');
     }finally{
       if(serial===flowSerial)flowPending=false;
     }
@@ -235,7 +244,7 @@
 
   function tick() {
     if(!window.spotFeed?.active){
-      if(activeAsset){activeAsset='';sequence++;controller?.abort();history=null;lastRef=null;book.reset();flowSerial++;flowController?.abort();}
+      if(activeAsset){activeAsset='';sequence++;controller?.abort();history=null;lastRef=null;book.reset();flowSerial++;flowController?.abort();window.OrbBrowserFlow?.stop();}
       return;
     }
     const asset=linkedAsset(), now=Date.now();
@@ -248,7 +257,7 @@
   assetButtons.forEach(b=>b.addEventListener('click',()=>queueMicrotask(tick)));
   const syncSources=()=>sourceButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.flowSource===flowSource)));
   sourceButtons.forEach(b=>b.addEventListener('click',()=>{
-    flowSource=b.dataset.flowSource;syncSources();resetFlow();
+    flowSource=b.dataset.flowSource;if(flowSource!=='combined')window.OrbBrowserFlow?.stop();syncSources();resetFlow();
   }));
   syncSources();
   flowButtons.forEach(b=>b.addEventListener('click',()=>{
@@ -258,5 +267,9 @@
     lookback=Number(b.dataset.days);dayButtons.forEach(p=>p.setAttribute('aria-pressed',String(p===b)));void loadHistory();
   }));
   retry.addEventListener('click',()=>void loadHistory(true));
+  if(window.addEventListener){
+    window.addEventListener('pagehide',()=>window.OrbBrowserFlow?.stop());
+    window.addEventListener('pageshow',e=>{if(e.persisted && activeAsset && flowSource==='combined')resetFlow();});
+  }
   tick();setInterval(tick,250);
 })();
